@@ -39,7 +39,7 @@ independently.
 │   ├── model_meta.json      model version + metrics
 │   ├── requirements.txt
 │   └── *.csv                training data + demo upload file
-├── springpoc/           Spring Boot application (Java 17, Maven)
+├── springpoc/           Spring Boot application (Java 21, Maven)
 ├── database/            MySQL schema + user setup script
 ├── docs/
 │   └── MODEL.md         detailed model documentation
@@ -48,12 +48,12 @@ independently.
 
 ## Tech stack
 
-Java 17 · Spring Boot 4 · Spring Data JPA · Thymeleaf · MySQL · springdoc-openapi (Swagger) ·
+Java 21 · Spring Boot 4 · Spring Data JPA · Thymeleaf · MySQL · springdoc-openapi (Swagger) ·
 Python 3.12 · FastAPI · scikit-learn · pandas.
 
 ## Prerequisites
 
-- Java 17+ and Maven
+- Java 21+ and Maven
 - Python 3.12+
 - MySQL Server + Workbench
 
