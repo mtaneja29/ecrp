@@ -1,16 +1,37 @@
 {
-  "model_version": "2.0-full-features",
+  "model_version": "3.0",
   "algorithm": "logistic_regression",
-  "churn_f1": 0.6069,
-  "roc_auc": 0.8351,
+  "trained_rows": 7043,
+  "base_churn_rate": 0.2654,
+  "risk_bands": {
+    "low_below": 0.13,
+    "high_from": 0.53
+  },
+  "test_evaluation": {
+    "test_rows": 1409,
+    "roc_auc": 0.8394,
+    "bands": {
+      "LOW": {
+        "customers": 602,
+        "churn_rate": 0.0432
+      },
+      "MEDIUM": {
+        "customers": 530,
+        "churn_rate": 0.3132
+      },
+      "HIGH": {
+        "customers": 277,
+        "churn_rate": 0.657
+      }
+    },
+    "high_band_share_of_churners": 0.4866
+  },
   "numeric_features": [
     "tenure",
     "MonthlyCharges",
-    "TotalCharges",
     "SeniorCitizen"
   ],
   "categorical_features": [
-    "gender",
     "Partner",
     "Dependents",
     "PhoneService",

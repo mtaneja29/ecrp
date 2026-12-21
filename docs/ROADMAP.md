@@ -30,11 +30,11 @@ The core missing half of the product: acting on the predictions, not just surfac
   periodically on the company's own accumulated churn outcomes.
 - **Model versioning** — keep previous model artifacts and record which model version scored
   each customer, so results are reproducible and comparisons are possible.
-- **Tunable risk thresholds** — move the LOW/MEDIUM/HIGH band cut-points (currently
-  0.30 / 0.60) into configuration and tune them against the business cost of an offer vs. a
-  lost customer.
-- **Richer models** — re-evaluate gradient boosting and other models as the dataset grows;
-  the head-to-head selection process is already in place.
+- **Tunable risk thresholds** — the LOW/MEDIUM/HIGH band cut-points now come from
+  `model_meta.json` (half / double the average churn rate); tune them against the business
+  cost of an offer vs. a lost customer.
+- **Richer models** — re-evaluate gradient boosting and other models as the dataset grows,
+  measured on the same held-out test split as the current model.
 
 ## 3. Data & scoring
 
