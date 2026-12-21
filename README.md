@@ -1,5 +1,7 @@
 # Engage Customer Retention Platform (ECRP)
 
+[![Build and test](https://github.com/mtaneja29/ecrp/actions/workflows/build.yml/badge.svg)](https://github.com/mtaneja29/ecrp/actions/workflows/build.yml)
+
 A churn prediction and retention platform for telecom companies. A company uploads its
 customer data, a machine-learning model scores every customer's churn risk, and a dashboard
 surfaces the at-risk list where an agent reviews each flagged customer and takes retention
@@ -109,6 +111,15 @@ validation) and the dashboard fills with scored customers.
 | `Access denied for user 'churnpredictor'` | The password in `application.properties` doesn't match step 1. |
 | `Communications link failure` | MySQL isn't running. |
 | Scan fails with "the ML service is unreachable" | The ML service from step 3 isn't running. |
+
+### Running the tests
+
+```bash
+cd ml-service && pip install -r requirements-dev.txt && pytest
+cd backend && ./mvnw verify
+```
+
+GitHub Actions runs both on every push and pull request.
 
 ## Features
 
