@@ -5,8 +5,7 @@ customer data, a machine-learning model scores every customer's churn risk, and 
 surfaces the at-risk list where an agent reviews each flagged customer and takes retention
 action.
 
-> Status: working proof of concept. The Spring module is named `springpoc` deliberately —
-> the project is being built toward a full, AWS-deployed application.
+Built during an internship. Currently runs locally; a hosted demo is in progress.
 
 ## Architecture
 
@@ -20,7 +19,7 @@ flowchart LR
     External[External systems] -->|REST /api + Swagger| Spring
 ```
 
-- **Spring Boot (`springpoc/`, :8080)** — owns customer data, the scoring workflow, and the
+- **Spring Boot (`backend/`, :8080)** — owns customer data, the scoring workflow, and the
   Thymeleaf UI. Also exposes a JSON REST API (`/api`) documented with Swagger.
 - **FastAPI ML service (`ml-service/`, :8000)** — serves the scikit-learn churn model over
   HTTP with request validation and batch scoring.
@@ -39,7 +38,7 @@ independently.
 │   ├── model_meta.json      model version + metrics
 │   ├── requirements.txt
 │   └── *.csv                training data + demo upload file
-├── springpoc/           Spring Boot application (Java 21, Maven)
+├── backend/             Spring Boot application (Java 21, Maven wrapper)
 ├── database/            MySQL schema + user setup script
 ├── docs/
 │   └── MODEL.md         detailed model documentation
@@ -51,44 +50,65 @@ independently.
 Java 21 · Spring Boot 4 · Spring Data JPA · Thymeleaf · MySQL · springdoc-openapi (Swagger) ·
 Python 3.12 · FastAPI · scikit-learn · pandas.
 
-## Prerequisites
+## Getting started
 
-- Java 21+ and Maven
+### Prerequisites
+
+- Java 21 (e.g. Eclipse Temurin). Maven is not needed; the repo includes the Maven wrapper.
 - Python 3.12+
-- MySQL Server + Workbench
+- MySQL Server 8 (MySQL Workbench is handy for step 1)
 
-## Setup & run
+### 1. Create the database
 
-**1. Database** — in MySQL Workbench, open and run `database/churnpredictor-setup.sql`
-(edit the placeholder password first). This creates the `churnpredictor` database, user, and
-tables.
+In MySQL Workbench, connect as `root`, open `database/churnpredictor-setup.sql`, replace
+`pick_a_password` with a password of your choice, and run the whole script. It creates the
+`churnpredictor` database, a user of the same name, and the tables. Don't save the edited
+file, so your password stays out of git.
 
-**2. Spring config** — copy the example properties and set your DB password:
+### 2. Configure the backend
 
+Copy the template and put the password from step 1 into `spring.datasource.password`:
+
+```bash
+cp backend/src/main/resources/application.properties.example backend/src/main/resources/application.properties
 ```
-springpoc/src/main/resources/application.properties.example
-   -> application.properties   (fill in spring.datasource.password)
-```
 
-**3. ML service:**
+`application.properties` is gitignored, so the password is never committed.
+
+### 3. Start the ML service (port 8000)
 
 ```bash
 cd ml-service
 pip install -r requirements.txt
-python train.py            # trains churn_model.joblib (a few seconds)
 uvicorn app:app --port 8000
 ```
 
-**4. Spring app:**
+The trained model (`churn_model.joblib`) is committed, so no training is needed. To retrain
+it, run `python train.py`. Check it is up at http://127.0.0.1:8000/health.
+
+### 4. Start the backend (port 8080)
 
 ```bash
-cd springpoc
-mvn spring-boot:run
+cd backend
+./mvnw spring-boot:run        # Windows: mvnw.cmd spring-boot:run
 ```
 
-**5. Open** http://localhost:8080/ — you land on the upload page when the database is empty,
-otherwise on the dashboard. A ready-made demo file is at `ml-service/dummy-customers.csv`
-(38 valid rows + 2 intentionally invalid, to show upload validation).
+Or open the `backend` folder in IntelliJ IDEA and run `EcrpApplication`.
+
+### 5. Try it
+
+Open http://localhost:8080/. With an empty database you land on the upload page. Upload
+`ml-service/dummy-customers.csv` (38 valid rows + 2 intentionally invalid, to show upload
+validation) and the dashboard fills with scored customers.
+
+### Troubleshooting
+
+| Error | Cause |
+|---|---|
+| `release version 21 not supported` | The build is using an older JDK; point it at Java 21. |
+| `Access denied for user 'churnpredictor'` | The password in `application.properties` doesn't match step 1. |
+| `Communications link failure` | MySQL isn't running. |
+| Scan fails with "the ML service is unreachable" | The ML service from step 3 isn't running. |
 
 ## Features
 

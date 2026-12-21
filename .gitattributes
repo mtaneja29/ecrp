@@ -1,0 +1,4 @@
+# keep shell scripts runnable on Linux/macOS and batch files runnable on Windows
+*.sh    text eol=lf
+mvnw    text eol=lf
+*.cmd   text eol=crlf

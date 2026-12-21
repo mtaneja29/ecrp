@@ -1,5 +1,5 @@
 # Build output
-springpoc/target/
+backend/target/
 __pycache__/
 
 # IDE
@@ -8,12 +8,13 @@ __pycache__/
 .vscode/
 
 # Contains the local DB password; application.properties.example is the template
-springpoc/src/main/resources/application.properties
+backend/src/main/resources/application.properties
 
 # Local tooling & personal notes
 .claude/
 MENTOR_PRESENTATION.md
 claude-context.md
+CLAUDE.local.md
 
 # Unrelated local files
 *.exe

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from typing import List, Literal
 
 import joblib
@@ -8,9 +9,12 @@ from pydantic import BaseModel, Field
 
 app = FastAPI(title="ECRP ML Service")
 
+# files are found next to this script, so the service starts from any working folder
+BASE_DIR = Path(__file__).resolve().parent
+
 # loaded once at startup, not per request
-model = joblib.load("churn_model.joblib")
-with open("model_meta.json") as f:
+model = joblib.load(BASE_DIR / "churn_model.joblib")
+with open(BASE_DIR / "model_meta.json") as f:
     META = json.load(f)
 
 YES_NO = Literal["Yes", "No"]
