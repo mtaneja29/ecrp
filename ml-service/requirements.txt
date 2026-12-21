@@ -1,5 +1,8 @@
-pandas
-scikit-learn
-joblib
-fastapi
-uvicorn
+# Exact versions: churn_model.joblib was saved with scikit-learn 1.8.0, and loading a
+# pickled model with a different scikit-learn (or numpy) version can warn or break.
+pandas==3.1.2
+numpy==2.5.5
+scikit-learn==1.8.0
+joblib==1.6.0
+fastapi==0.168.3
+uvicorn==0.58.0
