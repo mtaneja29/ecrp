@@ -1,0 +1,4 @@
+# Everything the service needs, plus test tools (not installed on the server)
+-r requirements.txt
+pytest==9.2.0
+httpx2==2.18.1

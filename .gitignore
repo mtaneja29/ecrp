@@ -1,6 +1,7 @@
 # Build output
 backend/target/
 __pycache__/
+.pytest_cache/
 
 # IDE
 .idea/
