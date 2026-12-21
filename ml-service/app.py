@@ -21,12 +21,12 @@ YES_NO = Literal["Yes", "No"]
 INTERNET_ADDON = Literal["Yes", "No", "No internet service"]
 
 
+# exactly the 17 features the model was trained on. Pydantic ignores extra fields by
+# default, so the Java backend can keep sending gender and TotalCharges safely.
 class CustomerFeatures(BaseModel):
     tenure: int = Field(ge=0, le=120)
     MonthlyCharges: float = Field(ge=0, le=500)
-    TotalCharges: float = Field(ge=0, le=60000)
     SeniorCitizen: Literal[0, 1]
-    gender: Literal["Male", "Female"]
     Partner: YES_NO
     Dependents: YES_NO
     PhoneService: YES_NO
@@ -45,20 +45,35 @@ class CustomerFeatures(BaseModel):
 
 
 def band(prob: float) -> str:
-    return "LOW" if prob < 0.3 else "MEDIUM" if prob < 0.6 else "HIGH"
+    # cut-offs come from training (half and double the base churn rate), not hard-coded here
+    bands = META["risk_bands"]
+    if prob < bands["low_below"]:
+        return "LOW"
+    if prob >= bands["high_from"]:
+        return "HIGH"
+    return "MEDIUM"
 
 
 def score(rows: List[CustomerFeatures]) -> list[dict]:
+    if not rows:
+        return []
     frame = pd.DataFrame([r.model_dump() for r in rows])
     probs = model.predict_proba(frame)[:, 1]
-    return [{"churn_probability": round(float(p), 4), "risk_band": band(p)} for p in probs]
+    results = []
+    for p in probs:
+        # 3 decimals is exactly what the dashboard shows (e.g. 53.0%), and the band is
+        # computed from that same value, so a "53.0%" customer is always HIGH
+        prob = round(float(p), 3)
+        results.append({"churn_probability": prob, "risk_band": band(prob)})
+    return results
 
 
 @app.get("/health")
 def health():
     return {"status": "ok",
             "model_version": META["model_version"],
-            "algorithm": META["algorithm"]}
+            "algorithm": META["algorithm"],
+            "risk_bands": META["risk_bands"]}
 
 
 @app.post("/predict")

@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from app import app
+from app import META, CustomerFeatures, app, band
 
 # TestClient calls the FastAPI app directly, in-process: no server or port needed
 client = TestClient(app)
@@ -68,3 +68,50 @@ def test_predict_batch_keeps_order():
     assert len(results) == 3
     single = [client.post("/predict", json=c).json() for c in customers]
     assert results == single
+
+
+def test_request_fields_match_model_features():
+    # protects against the API and the trained model drifting apart on feature names
+    model_features = set(META["numeric_features"]) | set(META["categorical_features"])
+
+    assert set(CustomerFeatures.model_fields) == model_features
+
+
+def test_band_edges_follow_meta():
+    # protects the LOW/MEDIUM/HIGH cut-offs: < low_below is LOW, >= high_from is HIGH
+    low, high = META["risk_bands"]["low_below"], META["risk_bands"]["high_from"]
+
+    assert band(low - 0.001) == "LOW"
+    assert band(low) == "MEDIUM"
+    assert band(high - 0.001) == "MEDIUM"
+    assert band(high) == "HIGH"
+
+
+def test_extra_fields_are_ignored():
+    # protects the Java backend, which still sends gender and TotalCharges
+    without_extras = {k: v for k, v in VALID_CUSTOMER.items()
+                      if k not in ("gender", "TotalCharges")}
+    other_gender = {**VALID_CUSTOMER, "gender": "Male", "TotalCharges": 1.0}
+
+    responses = [client.post("/predict", json=c)
+                 for c in (VALID_CUSTOMER, without_extras, other_gender)]
+
+    assert all(r.status_code == 200 for r in responses)
+    results = [r.json() for r in responses]
+    assert results[0] == results[1] == results[2]
+
+
+def test_health_reports_risk_bands():
+    # protects the band cut-offs the backend and UI read from /health
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["risk_bands"] == META["risk_bands"]
+
+
+def test_empty_batch_returns_empty_list():
+    # an empty request should get an empty answer, not a server error
+    response = client.post("/predict-batch", json=[])
+
+    assert response.status_code == 200
+    assert response.json() == []

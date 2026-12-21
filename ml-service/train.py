@@ -1,80 +1,102 @@
 import json
+from pathlib import Path
 
 import joblib
 import pandas as pd
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import classification_report, f1_score, roc_auc_score
+from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-NUMERIC = ["tenure", "MonthlyCharges", "TotalCharges", "SeniorCitizen"]
+# gender is dropped because it adds no signal and should not drive a business decision.
+# TotalCharges is dropped because it is roughly tenure * MonthlyCharges (and blank for
+# brand-new customers), so it repeats information the model already has.
+NUMERIC = ["tenure", "MonthlyCharges", "SeniorCitizen"]
 CATEGORICAL = [
-    "gender", "Partner", "Dependents", "PhoneService", "MultipleLines",
+    "Partner", "Dependents", "PhoneService", "MultipleLines",
     "InternetService", "OnlineSecurity", "OnlineBackup", "DeviceProtection",
     "TechSupport", "StreamingTV", "StreamingMovies", "Contract",
     "PaperlessBilling", "PaymentMethod",
 ]
-MODEL_VERSION = "2.0-full-features"
+MODEL_VERSION = "3.0"
+RANDOM_STATE = 42
+BASE_DIR = Path(__file__).resolve().parent
 
-df = pd.read_csv("Telco-Customer-Churn.csv")
 
-# TotalCharges has 11 blank-string rows (new customers, tenure=0) -> coerce to NaN, drop
-df["TotalCharges"] = pd.to_numeric(df["TotalCharges"], errors="coerce")
-df = df.dropna(subset=["TotalCharges"])
+def build_pipeline():
+    preprocess = ColumnTransformer([
+        ("num", StandardScaler(), NUMERIC),
+        ("cat", OneHotEncoder(handle_unknown="ignore"), CATEGORICAL),
+    ])
+    # No class_weight: "balanced" pushes every probability upward, so agents would see
+    # inflated churn chances. Plain LR keeps probabilities close to real churn rates.
+    return Pipeline([("prep", preprocess), ("clf", LogisticRegression(max_iter=2000))])
 
+
+# same rule as band() in app.py - change both together
+def band(prob, low_below, high_from):
+    if prob < low_below:
+        return "LOW"
+    if prob >= high_from:
+        return "HIGH"
+    return "MEDIUM"
+
+
+df = pd.read_csv(BASE_DIR / "Telco-Customer-Churn.csv")
 X = df[NUMERIC + CATEGORICAL]
 y = df["Churn"].map({"Yes": 1, "No": 0})
 
+# Bands are relative to the overall churn rate: half of it is LOW, double of it is HIGH.
+base_rate = float(y.mean())
+low_below = round(base_rate / 2, 2)
+high_from = round(base_rate * 2, 2)
+
+# 1) Evaluate: train on 80%, measure on the 20% the model has never seen.
 X_train, X_test, y_train, y_test = train_test_split(
-    X, y, test_size=0.2, stratify=y, random_state=42
+    X, y, test_size=0.2, stratify=y, random_state=RANDOM_STATE
 )
+model = build_pipeline().fit(X_train, y_train)
+test_prob = model.predict_proba(X_test)[:, 1]
+roc_auc = roc_auc_score(y_test, test_prob)
 
-# identical preprocessing for both candidates; only the final stage differs
-preprocess = ColumnTransformer([
-    ("num", StandardScaler(), NUMERIC),
-    ("cat", OneHotEncoder(handle_unknown="ignore"), CATEGORICAL),
-])
+# 3 decimals = the precision agents see (e.g. 53.0%), same rounding as app.py
+test = pd.DataFrame({"churned": y_test.values, "prob": [round(float(p), 3) for p in test_prob]})
+test["band"] = [band(p, low_below, high_from) for p in test["prob"]]
 
-candidates = {
-    "logistic_regression": LogisticRegression(class_weight="balanced", max_iter=2000),
-    "gradient_boosting": HistGradientBoostingClassifier(class_weight="balanced", random_state=42),
-}
+print(f"Test rows: {len(test)}   ROC-AUC: {roc_auc:.4f}")
+print(f"Bands: LOW < {low_below}, HIGH >= {high_from} (base churn rate {base_rate:.4f})")
+print(f"{'band':<8}{'customers':>10}{'actual churn rate':>20}")
+bands = {}
+for name in ["LOW", "MEDIUM", "HIGH"]:
+    rows = test[test["band"] == name]
+    rate = rows["churned"].mean() if len(rows) else 0.0  # avoid NaN if a band is empty
+    bands[name] = {"customers": len(rows), "churn_rate": round(float(rate), 4)}
+    print(f"{name:<8}{len(rows):>10}{rate:>20.4f}")
+churners = test[test["churned"] == 1]
+high_share = (churners["band"] == "HIGH").mean()
+print(f"Share of test churners in HIGH: {high_share:.4f}")
 
-results = {}
-for name, clf in candidates.items():
-    model = Pipeline([("prep", preprocess), ("clf", clf)])
-    model.fit(X_train, y_train)
-    y_pred = model.predict(X_test)
-    y_prob = model.predict_proba(X_test)[:, 1]
-    results[name] = {
-        "model": model,
-        "churn_f1": f1_score(y_test, y_pred),
-        "roc_auc": roc_auc_score(y_test, y_prob),
-    }
-    print(f"=== {name} ===")
-    print(classification_report(y_test, y_pred, target_names=["No churn", "Churn"]))
-    print(f"ROC-AUC: {results[name]['roc_auc']:.4f}\n")
+# 2) Save: refit on every row so the deployed model learns from all available data.
+final_model = build_pipeline().fit(X, y)
+joblib.dump(final_model, BASE_DIR / "churn_model.joblib")
 
-# prefer the simpler, interpretable model unless boosting wins F1 by a real margin
-if results["gradient_boosting"]["churn_f1"] - results["logistic_regression"]["churn_f1"] > 0.01:
-    winner = "gradient_boosting"
-else:
-    winner = "logistic_regression"
-print(f"Winner: {winner} "
-      f"(F1 {results[winner]['churn_f1']:.4f}, AUC {results[winner]['roc_auc']:.4f})")
-
-joblib.dump(results[winner]["model"], "churn_model.joblib")
 meta = {
     "model_version": MODEL_VERSION,
-    "algorithm": winner,
-    "churn_f1": round(results[winner]["churn_f1"], 4),
-    "roc_auc": round(results[winner]["roc_auc"], 4),
+    "algorithm": "logistic_regression",
+    "trained_rows": len(df),
+    "base_churn_rate": round(base_rate, 4),
+    "risk_bands": {"low_below": low_below, "high_from": high_from},
+    "test_evaluation": {
+        "test_rows": len(test),
+        "roc_auc": round(float(roc_auc), 4),
+        "bands": bands,
+        "high_band_share_of_churners": round(float(high_share), 4),
+    },
     "numeric_features": NUMERIC,
     "categorical_features": CATEGORICAL,
 }
-with open("model_meta.json", "w") as f:
+with open(BASE_DIR / "model_meta.json", "w") as f:
     json.dump(meta, f, indent=2)
 print("Saved churn_model.joblib and model_meta.json")

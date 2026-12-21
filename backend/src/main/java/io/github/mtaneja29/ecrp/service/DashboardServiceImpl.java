@@ -132,11 +132,11 @@ public class DashboardServiceImpl implements DashboardService {
                 r.getActionStatus());
     }
 
-    // each rule mirrors a factor the logistic regression weights toward churn
+    // each rule names an attribute that churns noticeably more often in the training data
     private List<String> reasonsFor(Customer c) {
         List<String> reasons = new ArrayList<>();
         if ("Month-to-month".equals(c.getContract())) {
-            reasons.add("Month-to-month contract - no commitment; the strongest churn driver in the model");
+            reasons.add("Month-to-month contract - no commitment; the contract type with the highest churn rate");
         }
         if (c.getTenure() != null && c.getTenure() <= 12) {
             reasons.add("New customer (" + c.getTenure() + " months) - churn risk is highest early in the relationship");
@@ -148,7 +148,8 @@ public class DashboardServiceImpl implements DashboardService {
             reasons.add("Pays by electronic check - the payment method with the highest churn rate");
         }
         if (c.getMonthlyCharges() != null && c.getMonthlyCharges() >= 70) {
-            reasons.add(String.format("High monthly charges (%.2f)", c.getMonthlyCharges()));
+            reasons.add(String.format("High monthly charges (%.2f) - customers paying 70+ a month churn about twice as often",
+                    c.getMonthlyCharges()));
         }
         if ("No".equals(c.getTechSupport())) {
             reasons.add("No tech support add-on - support subscribers churn less");
