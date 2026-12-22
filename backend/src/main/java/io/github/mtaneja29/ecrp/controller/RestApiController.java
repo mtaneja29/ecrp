@@ -1,12 +1,13 @@
 package io.github.mtaneja29.ecrp.controller;
 
-import java.io.IOException;
 import java.util.Map;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,6 +22,7 @@ import io.github.mtaneja29.ecrp.dto.CustomerReview;
 import io.github.mtaneja29.ecrp.dto.DashboardView;
 import io.github.mtaneja29.ecrp.dto.UploadReceipt;
 import io.github.mtaneja29.ecrp.service.DashboardService;
+import io.github.mtaneja29.ecrp.service.DataBusyException;
 import io.github.mtaneja29.ecrp.service.ScanService;
 import io.github.mtaneja29.ecrp.service.UploadService;
 
@@ -54,20 +56,22 @@ public class RestApiController {
     }
 
     @Operation(summary = "Upload a customer CSV, then score every row",
-            description = "Replaces the current dataset. Returns the load receipt "
+            description = "Replaces the current dataset; a file that can't be used is refused (400) and "
+                    + "changes nothing. 409 if another upload, scan or clear is running. Returns the receipt "
                     + "(received/loaded/skipped). Scoring runs automatically; if the ML "
                     + "service is down the data still loads and can be scored later via /api/scan.")
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public UploadReceipt upload(@RequestParam("file") MultipartFile file) throws IOException {
+    public UploadReceipt upload(@RequestParam("file") MultipartFile file) {
         if (file.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No file provided");
+            throw new IllegalArgumentException("No file provided");
         }
         UploadReceipt receipt = uploadService.load(file);
         try {
             scanService.scanAll();
         }
-        catch (RestClientException ignored) {
-            // data is loaded; scoring can be retried via /api/scan
+        catch (RuntimeException ignored) {
+            // the data is already loaded, so whatever went wrong with scoring must not
+            // look like a failed upload; it can be retried via /api/scan
         }
         return receipt;
     }
@@ -93,7 +97,8 @@ public class RestApiController {
     }
 
     @Operation(summary = "Re-run churn predictions for all loaded customers",
-            description = "Returns the number of customers scored. 503 if the ML service is unreachable.")
+            description = "Returns the number of customers scored. Agents' decisions are kept. 503 if the ML "
+                    + "service is unreachable, 409 if another upload, scan or clear is running.")
     @PostMapping("/scan")
     public Map<String, Integer> scan() {
         try {
@@ -108,7 +113,12 @@ public class RestApiController {
     @Operation(summary = "Mark a customer as handled (unflagged)")
     @PostMapping("/customers/{id}/unflag")
     public ResponseEntity<Void> unflag(@PathVariable Long id) {
-        dashboardService.unflag(id);
+        try {
+            dashboardService.unflag(id);
+        }
+        catch (IllegalArgumentException exc) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, exc.getMessage());
+        }
         return ResponseEntity.noContent().build();
     }
 
@@ -117,5 +127,16 @@ public class RestApiController {
     public ResponseEntity<Void> clear() {
         dashboardService.clearAll();
         return ResponseEntity.noContent().build();
+    }
+
+    // a request we can't use, usually a bad file; the reason is in the "detail" field
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ProblemDetail handleBadRequest(IllegalArgumentException exc) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exc.getMessage());
+    }
+
+    @ExceptionHandler(DataBusyException.class)
+    public ProblemDetail handleBusy(DataBusyException exc) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exc.getMessage());
     }
 }

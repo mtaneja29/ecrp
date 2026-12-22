@@ -1,7 +1,7 @@
 # ECRP — Roadmap
 
-Planned integrations and improvements, beyond the current working proof of concept. Nothing
-in this document is built yet; it describes the intended direction of the project.
+Planned integrations and improvements, beyond the current working proof of concept. Unless a
+point says otherwise, it is not built yet; this is the intended direction of the project.
 
 **Current state:** a company can upload customer data, the model scores every customer's
 churn risk, and an agent works the at-risk list from a dashboard (review, unflag). Two
@@ -43,9 +43,9 @@ The core missing half of the product: acting on the predictions, not just surfac
 - **Prediction history** — persist each scoring run so a customer's risk trend over time is
   visible, not just their latest score.
 - **Incremental uploads** — support merging/updating customers by ID, instead of the current
-  replace-everything semantics.
-- **Preserve action state across rescans** — keep an agent's unflag/action decisions when
-  predictions are re-run (currently a rescan resets statuses to pending).
+  replace-everything semantics, so agents' decisions also survive a new upload.
+- **Re-open on higher risk** — bring an unflagged customer back to the list when a rescan moves
+  them to a higher risk band (currently the agent's decision always stays).
 
 ## 4. Security & hardening
 
@@ -53,8 +53,8 @@ The core missing half of the product: acting on the predictions, not just surfac
 - **Network isolation** — restrict the ML service to internal access only; it should never be
   publicly reachable.
 - **Environment configuration** — separate dev/prod configuration and secrets management.
-- **Automated tests** — JUnit tests for the service layer and MockMvc tests for the
-  controllers.
+- **More automated tests** — uploads, scans and migrations are covered; extend this to the
+  dashboard and customer pages.
 
 ## 5. Cloud deployment
 

@@ -41,7 +41,7 @@ independently.
 │   ├── requirements.txt
 │   └── *.csv                training data + demo upload file
 ├── backend/             Spring Boot application (Java 21, Maven wrapper)
-├── database/            MySQL schema + user setup script
+├── database/            MySQL user + database setup script
 ├── docs/
 │   └── MODEL.md         detailed model documentation
 └── README.md
@@ -49,7 +49,7 @@ independently.
 
 ## Tech stack
 
-Java 21 · Spring Boot 4 · Spring Data JPA · Thymeleaf · MySQL · springdoc-openapi (Swagger) ·
+Java 21 · Spring Boot 4 · Spring Data JPA · Thymeleaf · MySQL · Flyway · springdoc-openapi (Swagger) ·
 Python 3.12 · FastAPI · scikit-learn · pandas.
 
 ## Getting started
@@ -64,8 +64,11 @@ Python 3.12 · FastAPI · scikit-learn · pandas.
 
 In MySQL Workbench, connect as `root`, open `database/churnpredictor-setup.sql`, replace
 `pick_a_password` with a password of your choice, and run the whole script. It creates the
-`churnpredictor` database, a user of the same name, and the tables. Don't save the edited
-file, so your password stays out of git.
+`churnpredictor` database and a user of the same name. Don't save the edited file, so your
+password stays out of git.
+
+The backend creates the tables itself when it first starts. If you already have the database
+from an earlier version, just start the backend: it updates the tables and keeps your data.
 
 ### 2. Configure the backend
 
@@ -119,13 +122,20 @@ cd ml-service && pip install -r requirements-dev.txt && pytest
 cd backend && ./mvnw verify
 ```
 
-GitHub Actions runs both on every push and pull request.
+The backend tests that need a real MySQL are skipped by default. To run them too, start a
+throwaway MySQL on port 3307 (user `root`, no password) and set `ECRP_DB_TESTS=true`. They
+delete data, so they only ever use that port and their own `ecrp_test` database.
+
+GitHub Actions runs everything on every pull request and every push to `main`.
 
 ## Features
 
 - CSV upload with row-level validation and a load receipt (received / loaded / skipped with
-  reasons); a new upload replaces the current dataset.
-- Automatic churn scoring after upload via a single batch call to the ML service.
+  reasons). A new upload replaces the current dataset, all or nothing: a file that can't be
+  used changes nothing.
+- Automatic churn scoring after upload via batch calls to the ML service.
+- Re-running predictions keeps agents' decisions, and keeps the old scores if the ML service
+  is down.
 - Dashboard: risk summary cards, risk-band filter tabs, server-side pagination, per-customer
   action status.
 - Per-customer review page: full profile, churn probability, the reasons the customer was

@@ -10,8 +10,8 @@ When the app is running, interactive documentation is available via Swagger UI a
 
 - **Base URL:** `http://localhost:8080/api`
 - **Format:** JSON
-- **Note:** scoring endpoints (`/upload`, `/scan`) require the ML service (FastAPI, :8000)
-  to be running; read endpoints do not.
+- **Note:** scoring needs the ML service (FastAPI, :8000) to be running. Without it, `/upload`
+  still loads the data, and the other endpoints work except `/scan`.
 
 ---
 
@@ -31,8 +31,8 @@ When the app is running, interactive documentation is available via Swagger UI a
 ### POST /api/upload
 
 Uploads a customer CSV (multipart form field `file`), replaces the current dataset, and
-scores every row. If the ML service is unreachable the data still loads and can be scored
-later via `/api/scan`.
+scores every row. A file that can't be used is refused and the existing data stays as it was.
+If the ML service is unreachable the data still loads and can be scored later via `/api/scan`.
 
 - **Request:** `multipart/form-data`, field `file` = a `.csv` file
 - **Response `200`:** upload receipt
@@ -49,7 +49,9 @@ later via `/api/scan`.
 }
 ```
 
-- **`400`** if no file is provided.
+- **`400`** if no file is provided, a column is missing, the CSV is broken, or no row is valid.
+  For a file that can't be used, the `detail` field says why.
+- **`409`** if another upload, scan or clear is still running.
 
 ---
 
@@ -64,15 +66,15 @@ Returns the summary counts and one page of scored customers, highest churn risk 
 
 ```json
 {
-  "totalCustomers": 7032,
-  "highCount": 2394,
-  "highPendingCount": 2394,
-  "mediumCount": 1676,
-  "lowCount": 2962,
+  "totalCustomers": 7043,
+  "highCount": 1409,
+  "highPendingCount": 1409,
+  "mediumCount": 2690,
+  "lowCount": 2944,
   "scored": true,
   "band": "HIGH",
   "page": 0,
-  "totalPages": 120,
+  "totalPages": 71,
   "rows": [
     {
       "customerId": 23335,
@@ -80,7 +82,7 @@ Returns the summary counts and one page of scored customers, highest churn risk 
       "contract": "Month-to-month",
       "tenure": 1,
       "monthlyCharges": 93.55,
-      "churnPercentage": "93.8%",
+      "churnPercentage": "86.5%",
       "riskBand": "HIGH",
       "actionStatus": "PENDING"
     }
@@ -112,14 +114,14 @@ Returns one customer's full profile, prediction, and the reasons the model flagg
     "totalCharges": 93.55
   },
   "prediction": {
-    "churnProbability": 0.9384,
+    "churnProbability": 0.865,
     "riskBand": "HIGH",
     "assessedAt": "2026-08-06T18:59:00",
     "actionStatus": "PENDING"
   },
-  "churnPercentage": "93.8%",
+  "churnPercentage": "86.5%",
   "reasons": [
-    "Month-to-month contract - no commitment; the strongest churn driver in the model",
+    "Month-to-month contract - no commitment; the contract type with the highest churn rate",
     "New customer (1 months) - churn risk is highest early in the relationship",
     "Fiber optic internet - historically the highest-churn service tier in this data"
   ]
@@ -134,16 +136,18 @@ Returns one customer's full profile, prediction, and the reasons the model flagg
 
 ### POST /api/scan
 
-Re-runs churn predictions for all loaded customers.
+Re-runs churn predictions for all loaded customers. Agents' decisions (`actionStatus`) are kept.
 
 - **Request:** no body
 - **Response `200`:**
 
 ```json
-{ "scored": 7032 }
+{ "scored": 7043 }
 ```
 
-- **`503`** if the ML service is unreachable.
+- **`503`** if the ML service is unreachable. Customers that were not reached keep their
+  previous scores.
+- **`409`** if another upload, scan or clear is still running.
 
 ---
 
@@ -153,6 +157,8 @@ Marks a customer as handled (sets `actionStatus` to `UNFLAGGED`).
 
 - **Path param:** `id`
 - **Response `204`:** no content
+- **`404`** if the customer does not exist or has not been scored.
+- **`409`** if an upload is still replacing the data.
 
 ---
 
@@ -162,6 +168,7 @@ Deletes all customer data and predictions.
 
 - **Request:** no body
 - **Response `204`:** no content
+- **`409`** if another upload, scan or clear is still running.
 
 ---
 
@@ -171,6 +178,7 @@ Deletes all customer data and predictions.
 |---|---|
 | 200 | success, response body returned |
 | 204 | success, no content |
-| 400 | bad request (e.g. no file on upload) |
+| 400 | bad request (no file, or a file that can't be used) |
 | 404 | customer not found or not yet scored |
+| 409 | another upload, scan or clear is still running |
 | 503 | ML service unreachable during scoring |

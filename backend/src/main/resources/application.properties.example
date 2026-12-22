@@ -6,10 +6,10 @@ spring.datasource.url=jdbc:mysql://localhost:3306/churnpredictor
 spring.datasource.username=churnpredictor
 spring.datasource.password=CHANGE_ME
 
-# schema is owned by churnpredictor-setup.sql, Hibernate must not touch it
+# Flyway creates and updates the tables (db/migration), Hibernate must not touch them
 spring.jpa.hibernate.ddl-auto=none
 
-# batch inserts so large uploads/scores are one round-trip per 1000 rows, not per row
+# batch settings for saving; customer inserts still go one row at a time (auto-increment ids)
 spring.jpa.properties.hibernate.jdbc.batch_size=1000
 spring.jpa.properties.hibernate.order_inserts=true
 spring.jpa.properties.hibernate.order_updates=true

@@ -12,7 +12,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public String handleFileTooLarge(RedirectAttributes theRedirectAttributes) {
         theRedirectAttributes.addFlashAttribute("errorMessage",
-                "That file is too large - the limit is 20 MB.");
+                "That file is too large to upload.");
         return "redirect:/upload";
     }
 }

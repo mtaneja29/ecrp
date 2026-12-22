@@ -11,6 +11,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import org.springframework.web.client.RestClientException;
 
+import io.github.mtaneja29.ecrp.service.DataBusyException;
 import io.github.mtaneja29.ecrp.service.ScanService;
 import io.github.mtaneja29.ecrp.service.UploadService;
 
@@ -53,8 +54,12 @@ public class UploadController {
                         + " Use 'Re-run predictions' on the dashboard to retry.");
             }
         }
+        catch (DataBusyException exc) {
+            theModel.addAttribute("errorMessage", exc.getMessage());
+        }
         catch (Exception exc) {
-            theModel.addAttribute("errorMessage", "Upload failed: " + exc.getMessage());
+            theModel.addAttribute("errorMessage",
+                    "Upload failed, and your existing data was not changed: " + exc.getMessage());
         }
         return "upload";
     }
