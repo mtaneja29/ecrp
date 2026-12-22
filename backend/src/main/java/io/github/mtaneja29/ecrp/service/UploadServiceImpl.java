@@ -1,8 +1,11 @@
 package io.github.mtaneja29.ecrp.service;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.io.UncheckedIOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -14,11 +17,14 @@ import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import io.github.mtaneja29.ecrp.dao.CustomerRepository;
 import io.github.mtaneja29.ecrp.dto.UploadReceipt;
 import io.github.mtaneja29.ecrp.entity.Customer;
+
+import jakarta.persistence.EntityManager;
 
 @Service
 public class UploadServiceImpl implements UploadService {
@@ -46,33 +52,48 @@ public class UploadServiceImpl implements UploadService {
     // rows inserted per batch; keep in step with hibernate.jdbc.batch_size
     private static final int BATCH_SIZE = 1000;
 
+    // size of the external_id column
+    private static final int MAX_ID_LENGTH = 32;
+
     private CustomerRepository customerRepository;
-    private DataResetService dataResetService;
+    private EntityManager entityManager;
+    private TransactionTemplate transactionTemplate;
+    private DataLock dataLock;
 
     @Autowired
     public UploadServiceImpl(CustomerRepository theCustomerRepository,
-                             DataResetService theDataResetService) {
+                             EntityManager theEntityManager,
+                             TransactionTemplate theTransactionTemplate,
+                             DataLock theDataLock) {
         customerRepository = theCustomerRepository;
-        dataResetService = theDataResetService;
+        entityManager = theEntityManager;
+        transactionTemplate = theTransactionTemplate;
+        dataLock = theDataLock;
     }
 
-    // not @Transactional: rows are inserted batch-by-batch so a multi-million-row upload
-    // never holds one huge transaction. A failure mid-load leaves partial data; re-upload.
     @Override
-    public UploadReceipt load(MultipartFile theFile) throws IOException {
+    public UploadReceipt load(MultipartFile theFile) {
+        dataLock.acquire();
+        try {
+            // TransactionTemplate instead of @Transactional, so the commit happens before the
+            // lock is released: a scan can't start until the new data is really there
+            return transactionTemplate.execute(status -> replaceCustomers(theFile));
+        }
+        finally {
+            dataLock.release();
+        }
+    }
+
+    // runs in one transaction: if anything throws, MySQL rolls back and the old data is still there
+    private UploadReceipt replaceCustomers(MultipartFile theFile) {
 
         List<String> errors = new ArrayList<>();
         Set<String> seenIds = new HashSet<>();
+        List<Customer> batch = new ArrayList<>(BATCH_SIZE);
         int received = 0;
         int loaded = 0;
-        int skipped = 0;
 
-        // replace the previous dataset up front (fast TRUNCATE)
-        dataResetService.wipeAll();
-
-        List<Customer> batch = new ArrayList<>(BATCH_SIZE);
-
-        try (Reader reader = new InputStreamReader(theFile.getInputStream(), StandardCharsets.UTF_8);
+        try (Reader reader = openWithoutBom(theFile);
              CSVParser parser = CSVFormat.DEFAULT.builder()
                      .setHeader()
                      .setSkipHeaderRecord(true)
@@ -84,48 +105,86 @@ public class UploadServiceImpl implements UploadService {
                     .filter(col -> !parser.getHeaderNames().contains(col))
                     .toList();
             if (!missing.isEmpty()) {
-                throw new IllegalArgumentException("CSV is missing required columns: " + missing);
+                throw new IllegalArgumentException("CSV is missing required columns: " + missing
+                        + ". Is it a comma-separated CSV file?");
             }
+
+            // DELETE, not TRUNCATE: TRUNCATE can't be rolled back, and it restarts ids at 1, so an old
+            // page could act on a different customer. Predictions go too (ON DELETE CASCADE).
+            customerRepository.deleteAllInBatch();
 
             for (CSVRecord record : parser) {
                 received++;
-                Customer customer;
                 try {
-                    customer = toCustomer(record);
+                    Customer customer = toCustomer(record);
                     if (!seenIds.add(customer.getExternalId())) {
                         throw new IllegalArgumentException("duplicate customerID");
                     }
+                    batch.add(customer);
                 }
-                catch (Exception exc) {
-                    skipped++;
+                catch (IllegalArgumentException exc) {
                     if (errors.size() < MAX_SAMPLE_ERRORS) {
+                        // a short row may end before the customerID column
+                        String id = record.isSet("customerID") ? record.get("customerID") : "?";
                         errors.add("Row " + record.getRecordNumber()
-                                + " (id " + record.get("customerID") + "): " + exc.getMessage());
+                                + " (id " + id + "): " + exc.getMessage());
                     }
-                    continue;
                 }
 
-                batch.add(customer);
-                if (batch.size() >= BATCH_SIZE) {
-                    customerRepository.saveAll(batch);
-                    loaded += batch.size();
-                    batch.clear();
+                if (batch.size() == BATCH_SIZE) {
+                    loaded += saveBatch(batch);
                 }
             }
         }
-
-        // flush the final partial batch
-        if (!batch.isEmpty()) {
-            customerRepository.saveAll(batch);
-            loaded += batch.size();
+        catch (IOException | UncheckedIOException exc) {
+            // we can't tell where the next row starts, so nothing after this point can be trusted
+            throw new IllegalArgumentException("the CSV is broken near row " + (received + 1)
+                    + " - check for a quote mark that is never closed", exc);
         }
 
-        return new UploadReceipt(received, loaded, skipped, errors);
+        // save the final partial batch
+        loaded += saveBatch(batch);
+
+        if (loaded == 0) {
+            throw new IllegalArgumentException("the file has no valid customer rows. "
+                    + (errors.isEmpty() ? "" : errors.get(0)));
+        }
+
+        return new UploadReceipt(received, loaded, received - loaded, errors);
+    }
+
+    // Excel's "CSV UTF-8" format puts an invisible character (a BOM) before the first column name
+    private Reader openWithoutBom(MultipartFile theFile) throws IOException {
+        BufferedReader reader = new BufferedReader(
+                new InputStreamReader(theFile.getInputStream(), StandardCharsets.UTF_8));
+        reader.mark(1);
+        if (reader.read() != '\uFEFF') {
+            reader.reset();
+        }
+        return reader;
+    }
+
+    private int saveBatch(List<Customer> batch) {
+        int size = batch.size();
+        customerRepository.saveAll(batch);
+        // JPA remembers saved entities until the transaction ends; forget them to keep memory flat
+        entityManager.flush();
+        entityManager.clear();
+        batch.clear();
+        return size;
     }
 
     private Customer toCustomer(CSVRecord record) {
+        // e.g. an unquoted 1,234.50 splits into two columns, and the total would be read as 1
+        if (!record.isConsistent()) {
+            throw new IllegalArgumentException("wrong number of columns");
+        }
+
         Customer customer = new Customer();
         customer.setExternalId(requireText(record.get("customerID"), "customerID"));
+        if (customer.getExternalId().length() > MAX_ID_LENGTH) {
+            throw new IllegalArgumentException("customerID is longer than " + MAX_ID_LENGTH + " characters");
+        }
         customer.setGender(oneOf(record.get("gender"), GENDERS, "gender"));
         customer.setSeniorCitizen(intInRange(record.get("SeniorCitizen"), "SeniorCitizen", 0, 1));
         customer.setPartner(oneOf(record.get("Partner"), YES_NO, "Partner"));
@@ -144,7 +203,13 @@ public class UploadServiceImpl implements UploadService {
         customer.setPaperlessBilling(oneOf(record.get("PaperlessBilling"), YES_NO, "PaperlessBilling"));
         customer.setPaymentMethod(oneOf(record.get("PaymentMethod"), PAYMENT_METHODS, "PaymentMethod"));
         customer.setMonthlyCharges(doubleInRange(record.get("MonthlyCharges"), "MonthlyCharges", 0, 500));
-        customer.setTotalCharges(doubleInRange(record.get("TotalCharges"), "TotalCharges", 0, 60000));
+
+        // a brand-new customer has not been billed yet, so a blank total is normal
+        String totalCharges = record.get("TotalCharges");
+        if (totalCharges.isBlank() && customer.getTenure() == 0) {
+            totalCharges = "0";
+        }
+        customer.setTotalCharges(doubleInRange(totalCharges, "TotalCharges", 0, 60000));
         return customer;
     }
 
@@ -184,7 +249,8 @@ public class UploadServiceImpl implements UploadService {
         requireText(value, column);
         double parsed;
         try {
-            parsed = Double.parseDouble(value);
+            // stricter than Double.parseDouble, which accepts "NaN" and "5d"
+            parsed = new BigDecimal(value).doubleValue();
         }
         catch (NumberFormatException exc) {
             throw new IllegalArgumentException("non-numeric " + column + " \"" + value + "\"");

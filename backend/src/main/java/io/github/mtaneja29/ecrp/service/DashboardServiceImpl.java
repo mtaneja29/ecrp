@@ -8,6 +8,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -31,18 +32,20 @@ public class DashboardServiceImpl implements DashboardService {
 
     private CustomerRepository customerRepository;
     private PredictionResultRepository predictionResultRepository;
-    private DataResetService dataResetService;
+    private DataLock dataLock;
 
     @Autowired
     public DashboardServiceImpl(CustomerRepository theCustomerRepository,
                                 PredictionResultRepository thePredictionResultRepository,
-                                DataResetService theDataResetService) {
+                                DataLock theDataLock) {
         customerRepository = theCustomerRepository;
         predictionResultRepository = thePredictionResultRepository;
-        dataResetService = theDataResetService;
+        dataLock = theDataLock;
     }
 
+    // one read-only transaction, so an upload finishing half-way through can't mix old and new data
     @Override
+    @Transactional(readOnly = true)
     public DashboardView getDashboard(String band, int page) {
         if (band == null || !BANDS.contains(band)) {
             band = "HIGH";
@@ -105,19 +108,34 @@ public class DashboardServiceImpl implements DashboardService {
         return new CustomerReview(customer, prediction, percentage, reasonsFor(customer));
     }
 
+    // an upload locks the old rows until it is done; after 5 seconds say "busy" instead of hanging
     @Override
-    @Transactional
+    @Transactional(timeout = 5)
     public void unflag(Long customerId) {
-        predictionResultRepository.findByCustomerId(customerId)
-                .ifPresent(r -> {
-                    r.setActionStatus("UNFLAGGED");
-                    predictionResultRepository.save(r);
-                });
+        int updated;
+        try {
+            updated = predictionResultRepository.markUnflagged(customerId);
+        }
+        catch (QueryTimeoutException exc) {
+            throw new DataBusyException();
+        }
+        // 0 rows: e.g. the page was opened before a new upload replaced the customers
+        if (updated == 0) {
+            throw new IllegalArgumentException(
+                    "Customer " + customerId + " no longer exists or has not been scored yet");
+        }
     }
 
     @Override
     public void clearAll() {
-        dataResetService.wipeAll();
+        dataLock.acquire();
+        try {
+            // predictions go too (ON DELETE CASCADE)
+            customerRepository.deleteAllInBatch();
+        }
+        finally {
+            dataLock.release();
+        }
     }
 
     private RiskRow toRow(PredictionResult r, Customer c) {

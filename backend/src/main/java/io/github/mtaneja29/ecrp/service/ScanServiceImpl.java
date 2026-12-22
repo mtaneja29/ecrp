@@ -18,26 +18,25 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
 import io.github.mtaneja29.ecrp.dao.CustomerRepository;
-import io.github.mtaneja29.ecrp.dao.PredictionResultRepository;
+import io.github.mtaneja29.ecrp.dao.ScoreDao;
 import io.github.mtaneja29.ecrp.entity.Customer;
-import io.github.mtaneja29.ecrp.entity.PredictionResult;
 
 @Service
 public class ScanServiceImpl implements ScanService {
 
     private CustomerRepository customerRepository;
-    private PredictionResultRepository predictionResultRepository;
-    private DataResetService dataResetService;
+    private ScoreDao scoreDao;
+    private DataLock dataLock;
     private RestClient restClient;
 
     @Autowired
     public ScanServiceImpl(CustomerRepository theCustomerRepository,
-                           PredictionResultRepository thePredictionResultRepository,
-                           DataResetService theDataResetService,
+                           ScoreDao theScoreDao,
+                           DataLock theDataLock,
                            @Value("${churn.api.base-url}") String theBaseUrl) {
         customerRepository = theCustomerRepository;
-        predictionResultRepository = thePredictionResultRepository;
-        dataResetService = theDataResetService;
+        scoreDao = theScoreDao;
+        dataLock = theDataLock;
 
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2))
@@ -60,14 +59,18 @@ public class ScanServiceImpl implements ScanService {
 
     @Override
     public int scanAll() {
-        if (customerRepository.count() == 0) {
-            return 0;
+        dataLock.acquire();
+        try {
+            return scoreEveryone();
         }
+        finally {
+            dataLock.release();
+        }
+    }
 
-        // replace previous results, then score in chunks so memory stays flat at 3M+ rows.
-        // Not one big transaction: if the ML service dies mid-scan, a re-scan simply reruns.
-        dataResetService.wipePredictions();
-
+    // scores in chunks so memory stays flat at 3M+ rows. Each finished chunk is saved, so if
+    // the ML service dies mid-scan nothing is lost and a re-scan simply reruns.
+    private int scoreEveryone() {
         LocalDateTime now = LocalDateTime.now();
         int scored = 0;
         long lastId = 0;
@@ -102,19 +105,17 @@ public class ScanServiceImpl implements ScanService {
         }
 
         // same order in = same order out, so index i pairs customer with prediction
-        List<PredictionResult> results = new ArrayList<>(chunk.size());
+        List<Object[]> scores = new ArrayList<>(chunk.size());
         for (int i = 0; i < chunk.size(); i++) {
-            PredictionResult result = new PredictionResult();
-            result.setCustomerId(chunk.get(i).getId());
-            result.setChurnProbability(predictions.get(i).churn_probability());
-            result.setRiskBand(predictions.get(i).risk_band());
-            result.setAssessedAt(assessedAt);
-            result.setActionStatus("PENDING");
-            results.add(result);
+            scores.add(new Object[] {
+                    chunk.get(i).getId(),
+                    predictions.get(i).churn_probability(),
+                    predictions.get(i).risk_band(),
+                    assessedAt});
         }
 
-        predictionResultRepository.saveAll(results);
-        return results.size();
+        scoreDao.saveScores(scores);
+        return scores.size();
     }
 
     // entity (Java camelCase) -> ML service field names; lives here and only here

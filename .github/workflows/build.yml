@@ -9,6 +9,21 @@ jobs:
   backend:
     name: Backend build
     runs-on: ubuntu-latest
+    # a throwaway MySQL for the database tests
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      ECRP_DB_TESTS: "true"
     defaults:
       run:
         working-directory: backend
@@ -21,6 +36,8 @@ jobs:
           cache: maven
       - name: Build and test
         run: ./mvnw -B verify
+      - name: Fail if any test was skipped
+        run: if grep -l "<skipped" target/surefire-reports/*.xml; then exit 1; fi
 
   ml-service:
     name: ML service tests

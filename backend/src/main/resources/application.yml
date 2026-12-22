@@ -1,0 +1,8 @@
+# Shared settings, no secrets here. Your private application.properties is loaded too, and wins.
+spring:
+  flyway:
+    # a database made before Flyway already has the V1 tables: mark it as version 1 and continue from V2
+    baseline-on-migrate: true
+  jpa:
+    # by default JPA remembers every customer until the web request ends, so a big scan runs out of memory
+    open-in-view: false

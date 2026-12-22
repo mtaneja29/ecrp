@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import io.github.mtaneja29.ecrp.service.DashboardService;
+import io.github.mtaneja29.ecrp.service.DataBusyException;
 import io.github.mtaneja29.ecrp.service.ScanService;
 
 @Controller
@@ -41,9 +42,13 @@ public class DashboardController {
         try {
             scanService.scanAll();
         }
+        catch (DataBusyException exc) {
+            theRedirectAttributes.addFlashAttribute("errorMessage", exc.getMessage());
+        }
         catch (Exception exc) {
             theRedirectAttributes.addFlashAttribute("errorMessage",
-                    "Scoring failed: " + ScanErrorMessages.describe(exc));
+                    "Scoring did not finish. Customers that were not reached keep their previous scores. "
+                    + "Reason: " + ScanErrorMessages.describe(exc));
         }
         return "redirect:/dashboard";
     }
@@ -58,6 +63,12 @@ public class DashboardController {
     @ExceptionHandler(IllegalArgumentException.class)
     public String handleBadReviewRequest(IllegalArgumentException exc,
                                          RedirectAttributes theRedirectAttributes) {
+        theRedirectAttributes.addFlashAttribute("errorMessage", exc.getMessage());
+        return "redirect:/dashboard";
+    }
+
+    @ExceptionHandler(DataBusyException.class)
+    public String handleBusy(DataBusyException exc, RedirectAttributes theRedirectAttributes) {
         theRedirectAttributes.addFlashAttribute("errorMessage", exc.getMessage());
         return "redirect:/dashboard";
     }
