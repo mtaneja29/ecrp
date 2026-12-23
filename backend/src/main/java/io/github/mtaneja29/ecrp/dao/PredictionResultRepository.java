@@ -8,21 +8,22 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
+import io.github.mtaneja29.ecrp.entity.ActionStatus;
 import io.github.mtaneja29.ecrp.entity.PredictionResult;
+import io.github.mtaneja29.ecrp.entity.RiskBand;
 
 public interface PredictionResultRepository extends JpaRepository<PredictionResult, Long> {
 
-    // Spring Data derives the SQL from the method name - no query written
-    Page<PredictionResult> findByRiskBand(String riskBand, Pageable pageable);
+    Page<PredictionResult> findByRiskBand(RiskBand riskBand, Pageable pageable);
 
-    long countByRiskBand(String riskBand);
+    long countByRiskBand(RiskBand riskBand);
 
-    long countByRiskBandAndActionStatus(String riskBand, String actionStatus);
+    long countByRiskBandAndActionStatus(RiskBand riskBand, ActionStatus actionStatus);
 
     Optional<PredictionResult> findByCustomerId(Long customerId);
 
     // changes the status only, so it can't write back an old score while a scan is running
     @Modifying
-    @Query("update PredictionResult p set p.actionStatus = 'UNFLAGGED' where p.customerId = ?1")
+    @Query("update PredictionResult p set p.actionStatus = ActionStatus.UNFLAGGED where p.customerId = ?1")
     int markUnflagged(Long customerId);
 }

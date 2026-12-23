@@ -53,8 +53,8 @@ The core missing half of the product: acting on the predictions, not just surfac
 - **Network isolation** — restrict the ML service to internal access only; it should never be
   publicly reachable.
 - **Environment configuration** — separate dev/prod configuration and secrets management.
-- **More automated tests** — uploads, scans and migrations are covered; extend this to the
-  dashboard and customer pages.
+- **More automated tests** — uploads, scans, migrations and the main dashboard and customer page
+  cases are covered; extend this as features are added.
 
 ## 5. Cloud deployment
 

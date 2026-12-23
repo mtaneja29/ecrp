@@ -9,7 +9,7 @@ import io.github.mtaneja29.ecrp.dao.CustomerRepository;
 @Controller
 public class HomeController {
 
-    private CustomerRepository customerRepository;
+    private final CustomerRepository customerRepository;
 
     @Autowired
     public HomeController(CustomerRepository theCustomerRepository) {

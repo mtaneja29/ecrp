@@ -9,7 +9,14 @@ When the app is running, interactive documentation is available via Swagger UI a
 `/v3/api-docs`. This document is the static reference.
 
 - **Base URL:** `http://localhost:8080/api`
-- **Format:** JSON
+- **Format:** JSON. `churnProbability` is a number from 0 to 1, so `0.865` means 86.5%.
+- **Errors:** the endpoints below report problems in this shape; `detail` says what went wrong. A wrong
+  path, method or content type gets Spring Boot's default error JSON instead:
+
+```json
+{ "title": "Not Found", "status": 404, "detail": "No customer with id 7", "instance": "/api/customers/7" }
+```
+
 - **Note:** scoring needs the ML service (FastAPI, :8000) to be running. Without it, `/upload`
   still loads the data, and the other endpoints work except `/scan`.
 
@@ -50,7 +57,7 @@ If the ML service is unreachable the data still loads and can be scored later vi
 ```
 
 - **`400`** if no file is provided, a column is missing, the CSV is broken, or no row is valid.
-  For a file that can't be used, the `detail` field says why.
+- **`413`** if the file is too large.
 - **`409`** if another upload, scan or clear is still running.
 
 ---
@@ -61,17 +68,18 @@ Returns the summary counts and one page of scored customers, highest churn risk 
 
 - **Query params:**
   - `band` — `HIGH` | `MEDIUM` | `LOW` | `ALL` (default `HIGH`)
-  - `page` — zero-based page number (default `0`, 20 per page)
+  - `page` — zero-based page number (default `0`, 20 per page); a page past the end returns the last one
 - **Response `200`:**
 
 ```json
 {
-  "totalCustomers": 7043,
-  "highCount": 1409,
-  "highPendingCount": 1409,
-  "mediumCount": 2690,
-  "lowCount": 2944,
-  "scored": true,
+  "counts": {
+    "totalCustomers": 7043,
+    "all": { "total": 7043, "pending": 7043 },
+    "high": { "total": 1409, "pending": 1409 },
+    "medium": { "total": 2690, "pending": 2690 },
+    "low": { "total": 2944, "pending": 2944 }
+  },
   "band": "HIGH",
   "page": 0,
   "totalPages": 71,
@@ -82,7 +90,7 @@ Returns the summary counts and one page of scored customers, highest churn risk 
       "contract": "Month-to-month",
       "tenure": 1,
       "monthlyCharges": 93.55,
-      "churnPercentage": "86.5%",
+      "churnProbability": 0.865,
       "riskBand": "HIGH",
       "actionStatus": "PENDING"
     }
@@ -90,7 +98,10 @@ Returns the summary counts and one page of scored customers, highest churn risk 
 }
 ```
 
-(Medium/low pending counts are included as well; abbreviated here.)
+(`totalCustomers` counts every uploaded customer; `all` counts only the scored ones. `pending` is how
+many of them no agent has handled yet.)
+
+- **`400`** if `band` is not one of the four values, or `page` is not a number.
 
 ---
 
@@ -119,7 +130,6 @@ Returns one customer's full profile, prediction, and the reasons the model flagg
     "assessedAt": "2026-08-06T18:59:00",
     "actionStatus": "PENDING"
   },
-  "churnPercentage": "86.5%",
   "reasons": [
     "Month-to-month contract - no commitment; the contract type with the highest churn rate",
     "New customer (1 months) - churn risk is highest early in the relationship",
@@ -128,7 +138,7 @@ Returns one customer's full profile, prediction, and the reasons the model flagg
 }
 ```
 
-(Customer object abbreviated; the full record has all 19 feature fields.)
+(Abbreviated: the full customer object has all 19 feature fields, and this customer has more reasons.)
 
 - **`404`** if the customer does not exist or has not been scored.
 
@@ -145,8 +155,8 @@ Re-runs churn predictions for all loaded customers. Agents' decisions (`actionSt
 { "scored": 7043 }
 ```
 
-- **`503`** if the ML service is unreachable. Customers that were not reached keep their
-  previous scores.
+- **`503`** if the ML service is unreachable, **`502`** if it answers but the answer can't be used.
+  Customers that were not reached keep their previous scores.
 - **`409`** if another upload, scan or clear is still running.
 
 ---
@@ -178,7 +188,10 @@ Deletes all customer data and predictions.
 |---|---|
 | 200 | success, response body returned |
 | 204 | success, no content |
-| 400 | bad request (no file, or a file that can't be used) |
+| 400 | bad request (no file, a file that can't be used, or an invalid `band`, `page` or `id`) |
 | 404 | customer not found or not yet scored |
 | 409 | another upload, scan or clear is still running |
-| 503 | ML service unreachable during scoring |
+| 413 | the uploaded file is too large |
+| 500 | unexpected error; the details are in the server log |
+| 502 | the ML service answered, but the answer can't be used |
+| 503 | the ML service is unreachable |

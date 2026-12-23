@@ -20,6 +20,12 @@ class FakeMlService implements AutoCloseable {
     /** How many predictions to leave out of the answer. */
     int missing = 0;
 
+    /** The risk band given to every customer, as JSON. */
+    String band = "\"HIGH\"";
+
+    /** The HTTP status of the answer. */
+    int status = 200;
+
     FakeMlService() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0); // 0 = any free port
         server.createContext("/predict-batch", this::answer);
@@ -37,9 +43,9 @@ class FakeMlService implements AutoCloseable {
         duringScan.run();
 
         byte[] body = Collections.nCopies(customers - missing,
-                "{\"churn_probability\":0.9,\"risk_band\":\"HIGH\"}").toString().getBytes(StandardCharsets.UTF_8);
+                "{\"churn_probability\":0.9,\"risk_band\":" + band + "}").toString().getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/json");
-        exchange.sendResponseHeaders(200, body.length);
+        exchange.sendResponseHeaders(status, body.length);
         exchange.getResponseBody().write(body);
         exchange.close();
     }

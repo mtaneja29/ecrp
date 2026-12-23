@@ -8,6 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
@@ -15,19 +17,31 @@ import org.springframework.data.domain.Limit;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 import io.github.mtaneja29.ecrp.dao.CustomerRepository;
 import io.github.mtaneja29.ecrp.dao.ScoreDao;
 import io.github.mtaneja29.ecrp.entity.Customer;
+import io.github.mtaneja29.ecrp.entity.RiskBand;
 
 @Service
 public class ScanServiceImpl implements ScanService {
 
-    private CustomerRepository customerRepository;
-    private ScoreDao scoreDao;
-    private DataLock dataLock;
-    private RestClient restClient;
+    private static final Logger log = LoggerFactory.getLogger(ScanServiceImpl.class);
+
+    // customers scored and saved at a time, so a huge table never has to fit in memory
+    private static final int CHUNK_SIZE = 20_000;
+
+    // matches the ML service's JSON exactly
+    private record Prediction(double churn_probability, RiskBand risk_band) {}
+
+    private final CustomerRepository customerRepository;
+    private final ScoreDao scoreDao;
+    private final DataLock dataLock;
+    private final RestClient restClient;
 
     @Autowired
     public ScanServiceImpl(CustomerRepository theCustomerRepository,
@@ -51,17 +65,18 @@ public class ScanServiceImpl implements ScanService {
                 .build();
     }
 
-    // how many customers to score and save per round-trip; bounds memory at any dataset size
-    private static final int CHUNK_SIZE = 20_000;
-
-    // matches the ML service's JSON exactly
-    private record Prediction(double churn_probability, String risk_band) {}
-
     @Override
     public int scanAll() {
         dataLock.acquire();
         try {
-            return scoreEveryone();
+            int scored = scoreEveryone();
+            log.info("Scan finished: {} customers scored", scored);
+            return scored;
+        }
+        catch (RuntimeException exc) {
+            // logged here, because an upload carries on when the scan after it fails
+            log.warn("Scan failed", exc);
+            throw exc;
         }
         finally {
             dataLock.release();
@@ -91,17 +106,14 @@ public class ScanServiceImpl implements ScanService {
                 .map(this::toFeatures)
                 .toList();
 
-        List<Prediction> predictions = restClient.post()
-                .uri("/predict-batch")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(payload)
-                .retrieve()
-                .body(new ParameterizedTypeReference<List<Prediction>>() {});
-
+        List<Prediction> predictions = askMlService(payload);
         if (predictions == null || predictions.size() != chunk.size()) {
-            throw new IllegalStateException("ML service returned "
+            throw new MlServiceException("the ML service returned "
                     + (predictions == null ? 0 : predictions.size())
-                    + " predictions for " + chunk.size() + " customers");
+                    + " predictions for " + chunk.size() + " customers.");
+        }
+        if (predictions.stream().anyMatch(prediction -> prediction == null || prediction.risk_band() == null)) {
+            throw new MlServiceException("the ML service sent a prediction without a risk band.");
         }
 
         // same order in = same order out, so index i pairs customer with prediction
@@ -110,7 +122,7 @@ public class ScanServiceImpl implements ScanService {
             scores.add(new Object[] {
                     chunk.get(i).getId(),
                     predictions.get(i).churn_probability(),
-                    predictions.get(i).risk_band(),
+                    predictions.get(i).risk_band().name(), // plain SQL needs the text, not the enum
                     assessedAt});
         }
 
@@ -118,28 +130,51 @@ public class ScanServiceImpl implements ScanService {
         return scores.size();
     }
 
+    // turns RestClient's exceptions into our own, so no other class needs to know how the ML service is called
+    private List<Prediction> askMlService(List<Map<String, Object>> payload) {
+        try {
+            return restClient.post()
+                    .uri("/predict-batch")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(payload)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<List<Prediction>>() {});
+        }
+        catch (ResourceAccessException exc) {
+            throw new MlServiceUnreachableException(exc);
+        }
+        catch (RestClientResponseException exc) {
+            // exc is left out on purpose: its text quotes the answer, which can repeat customer data
+            throw new MlServiceException("the ML service rejected the request (HTTP "
+                    + exc.getStatusCode().value() + ").");
+        }
+        catch (RestClientException exc) {
+            throw new MlServiceException("the ML service sent an answer that can't be read.", exc);
+        }
+    }
+
     // entity (Java camelCase) -> ML service field names; lives here and only here
-    private Map<String, Object> toFeatures(Customer c) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("tenure", c.getTenure());
-        m.put("MonthlyCharges", c.getMonthlyCharges());
-        m.put("TotalCharges", c.getTotalCharges());
-        m.put("SeniorCitizen", c.getSeniorCitizen());
-        m.put("gender", c.getGender());
-        m.put("Partner", c.getPartner());
-        m.put("Dependents", c.getDependents());
-        m.put("PhoneService", c.getPhoneService());
-        m.put("MultipleLines", c.getMultipleLines());
-        m.put("InternetService", c.getInternetService());
-        m.put("OnlineSecurity", c.getOnlineSecurity());
-        m.put("OnlineBackup", c.getOnlineBackup());
-        m.put("DeviceProtection", c.getDeviceProtection());
-        m.put("TechSupport", c.getTechSupport());
-        m.put("StreamingTV", c.getStreamingTv());
-        m.put("StreamingMovies", c.getStreamingMovies());
-        m.put("Contract", c.getContract());
-        m.put("PaperlessBilling", c.getPaperlessBilling());
-        m.put("PaymentMethod", c.getPaymentMethod());
-        return m;
+    private Map<String, Object> toFeatures(Customer customer) {
+        Map<String, Object> features = new LinkedHashMap<>();
+        features.put("tenure", customer.getTenure());
+        features.put("MonthlyCharges", customer.getMonthlyCharges());
+        features.put("TotalCharges", customer.getTotalCharges());
+        features.put("SeniorCitizen", customer.getSeniorCitizen());
+        features.put("gender", customer.getGender());
+        features.put("Partner", customer.getPartner());
+        features.put("Dependents", customer.getDependents());
+        features.put("PhoneService", customer.getPhoneService());
+        features.put("MultipleLines", customer.getMultipleLines());
+        features.put("InternetService", customer.getInternetService());
+        features.put("OnlineSecurity", customer.getOnlineSecurity());
+        features.put("OnlineBackup", customer.getOnlineBackup());
+        features.put("DeviceProtection", customer.getDeviceProtection());
+        features.put("TechSupport", customer.getTechSupport());
+        features.put("StreamingTV", customer.getStreamingTv());
+        features.put("StreamingMovies", customer.getStreamingMovies());
+        features.put("Contract", customer.getContract());
+        features.put("PaperlessBilling", customer.getPaperlessBilling());
+        features.put("PaymentMethod", customer.getPaymentMethod());
+        return features;
     }
 }

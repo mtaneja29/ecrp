@@ -13,6 +13,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import io.github.mtaneja29.ecrp.service.CustomerNotFoundException;
 import io.github.mtaneja29.ecrp.service.DashboardService;
 import io.github.mtaneja29.ecrp.service.DataBusyException;
 import io.github.mtaneja29.ecrp.service.UploadService;
@@ -67,7 +68,7 @@ class UploadDatabaseTest extends DatabaseTest {
         uploadService.load(file(HEADER + row("NEW", "5", "149.25")));
         addPrediction(jdbc.queryForObject("SELECT id FROM customer", Long.class), 0.9, "PENDING");
 
-        assertThatThrownBy(() -> dashboardService.unflag(old)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> dashboardService.unflag(old)).isInstanceOf(CustomerNotFoundException.class);
         assertThat(jdbc.queryForList("SELECT action_status FROM prediction_result", String.class))
                 .containsExactly("PENDING");
     }

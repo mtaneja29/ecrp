@@ -15,14 +15,17 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.web.client.ResourceAccessException;
 
 import io.github.mtaneja29.ecrp.dao.CustomerRepository;
 import io.github.mtaneja29.ecrp.dao.ScoreDao;
 import io.github.mtaneja29.ecrp.service.DashboardService;
 import io.github.mtaneja29.ecrp.service.DataBusyException;
 import io.github.mtaneja29.ecrp.service.DataLock;
+import io.github.mtaneja29.ecrp.service.MlServiceException;
+import io.github.mtaneja29.ecrp.service.MlServiceUnreachableException;
 import io.github.mtaneja29.ecrp.service.ScanServiceImpl;
 import io.github.mtaneja29.ecrp.service.UploadService;
 
@@ -85,7 +88,7 @@ class ScanDatabaseTest extends DatabaseTest {
         addPrediction(asha, 0.1, "UNFLAGGED");
         mlService.close();
 
-        assertThatThrownBy(scanService::scanAll).isInstanceOf(ResourceAccessException.class);
+        assertThatThrownBy(scanService::scanAll).isInstanceOf(MlServiceUnreachableException.class);
 
         assertPrediction(asha, "0.1000", "LOW", "UNFLAGGED");
     }
@@ -96,7 +99,33 @@ class ScanDatabaseTest extends DatabaseTest {
         addPrediction(asha, 0.1, "PENDING");
         mlService.missing = 1;
 
-        assertThatThrownBy(scanService::scanAll).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(scanService::scanAll).isInstanceOf(MlServiceException.class);
+
+        assertPrediction(asha, "0.1000", "LOW", "PENDING");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"BANANA\"", "null"})
+    void answerWithoutAUsableBandIsRefused(String band) {
+        long asha = addCustomer("ASHA");
+        addPrediction(asha, 0.1, "PENDING");
+        mlService.band = band;
+
+        assertThatThrownBy(scanService::scanAll).isInstanceOf(MlServiceException.class);
+
+        assertPrediction(asha, "0.1000", "LOW", "PENDING");
+    }
+
+    @Test
+    void customerDataInARefusalFromTheMlServiceIsNotPassedOn() {
+        long asha = addCustomer("ASHA");
+        addPrediction(asha, 0.1, "PENDING");
+        mlService.status = 422;
+
+        assertThatThrownBy(scanService::scanAll)
+                .isExactlyInstanceOf(MlServiceException.class)
+                .hasMessage("the ML service rejected the request (HTTP 422).")
+                .hasNoCause();
 
         assertPrediction(asha, "0.1000", "LOW", "PENDING");
     }

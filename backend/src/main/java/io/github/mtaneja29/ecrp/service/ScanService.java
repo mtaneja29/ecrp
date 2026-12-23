@@ -8,6 +8,7 @@ public interface ScanService {
      * customers it did not reach keep their previous scores.
      *
      * @return number of customers scored
+     * @throws MlServiceException if the ML service is unreachable or its answer can't be used
      * @throws DataBusyException if an upload, scan or clear is already running
      */
     int scanAll();
