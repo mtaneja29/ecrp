@@ -13,19 +13,20 @@
     <nav th:replace="~{fragments :: sidebar('dashboard')}"></nav>
 
     <main class="flex-grow-1 p-4">
-        <div style="max-width: 1000px;">
+        <div style="max-width: 1000px;"
+             th:with="counts=${view.counts}, scored=${counts.all.total > 0}">
 
             <div class="d-flex justify-content-between align-items-center">
                 <h2>Churn Risk Dashboard</h2>
                 <div>
                     <form th:action="@{/dashboard/scan}" method="POST" class="d-inline">
                         <button type="submit" class="btn btn-outline-primary btn-sm"
-                                th:disabled="${view.totalCustomers == 0}">Re-run predictions</button>
+                                th:disabled="${counts.totalCustomers == 0}">Re-run predictions</button>
                     </form>
                     <form th:action="@{/dashboard/clear}" method="POST" class="d-inline"
                           onsubmit="return confirm('Delete ALL customer data and predictions?');">
                         <button type="submit" class="btn btn-outline-danger btn-sm"
-                                th:disabled="${view.totalCustomers == 0}">Clear data</button>
+                                th:disabled="${counts.totalCustomers == 0}">Clear data</button>
                     </form>
                 </div>
             </div>
@@ -36,61 +37,62 @@
             <div class="row text-center mb-4">
                 <div class="col">
                     <div class="card"><div class="card-body">
-                        <h3 th:text="${view.totalCustomers}">0</h3>
+                        <h3 th:text="${counts.totalCustomers}">0</h3>
                         <span class="text-muted">Customers</span>
-                        <div class="small text-muted" th:if="${view.totalCustomers > 0}"
-                             th:text="${view.totalPendingCount} + ' pending'">0 pending</div>
+                        <div class="small text-muted" th:if="${counts.totalCustomers > 0}"
+                             th:text="${counts.all.pending} + ' pending'">0 pending</div>
                     </div></div>
                 </div>
                 <div class="col">
                     <div class="card border-danger"><div class="card-body">
-                        <h3 class="text-danger" th:text="${view.highCount}">0</h3>
+                        <h3 class="text-danger" th:text="${counts.high.total}">0</h3>
                         <span class="text-muted">High risk</span>
-                        <div class="small text-muted" th:if="${view.highCount > 0}"
-                             th:text="${view.highPendingCount} + ' pending'">0 pending</div>
+                        <div class="small text-muted" th:if="${counts.high.total > 0}"
+                             th:text="${counts.high.pending} + ' pending'">0 pending</div>
                     </div></div>
                 </div>
                 <div class="col">
                     <div class="card border-warning"><div class="card-body">
-                        <h3 class="text-warning" th:text="${view.mediumCount}">0</h3>
+                        <h3 class="text-warning" th:text="${counts.medium.total}">0</h3>
                         <span class="text-muted">Medium risk</span>
-                        <div class="small text-muted" th:if="${view.mediumCount > 0}"
-                             th:text="${view.mediumPendingCount} + ' pending'">0 pending</div>
+                        <div class="small text-muted" th:if="${counts.medium.total > 0}"
+                             th:text="${counts.medium.pending} + ' pending'">0 pending</div>
                     </div></div>
                 </div>
                 <div class="col">
                     <div class="card border-success"><div class="card-body">
-                        <h3 class="text-success" th:text="${view.lowCount}">0</h3>
+                        <h3 class="text-success" th:text="${counts.low.total}">0</h3>
                         <span class="text-muted">Low risk</span>
-                        <div class="small text-muted" th:if="${view.lowCount > 0}"
-                             th:text="${view.lowPendingCount} + ' pending'">0 pending</div>
+                        <div class="small text-muted" th:if="${counts.low.total > 0}"
+                             th:text="${counts.low.pending} + ' pending'">0 pending</div>
                     </div></div>
                 </div>
             </div>
 
-            <div class="alert alert-warning" th:if="${!view.scored and view.totalCustomers > 0}">
+            <div class="alert alert-warning" th:if="${!scored and counts.totalCustomers > 0}">
                 Customers are loaded but not scored yet - click "Re-run predictions".
             </div>
-            <div class="alert alert-info" th:if="${view.totalCustomers == 0}">
+            <div class="alert alert-info" th:if="${counts.totalCustomers == 0}">
                 No customer data yet - <a th:href="@{/upload}">upload a CSV</a> to get started.
             </div>
 
-            <div class="btn-group mb-3" th:if="${view.scored}">
+            <!--/* .name() is needed: an enum never equals a text, so without it the colours would be wrong */-->
+            <div class="btn-group mb-3" th:if="${scored}">
                 <a th:href="@{/dashboard(band='HIGH')}" class="btn btn-sm"
-                   th:classappend="${view.band == 'HIGH'} ? 'btn-danger' : 'btn-outline-danger'"
-                   th:text="'High (' + ${view.highCount} + ')'">High</a>
+                   th:classappend="${view.band.name() == 'HIGH'} ? 'btn-danger' : 'btn-outline-danger'"
+                   th:text="'High (' + ${counts.high.total} + ')'">High</a>
                 <a th:href="@{/dashboard(band='MEDIUM')}" class="btn btn-sm"
-                   th:classappend="${view.band == 'MEDIUM'} ? 'btn-warning' : 'btn-outline-warning'"
-                   th:text="'Medium (' + ${view.mediumCount} + ')'">Medium</a>
+                   th:classappend="${view.band.name() == 'MEDIUM'} ? 'btn-warning' : 'btn-outline-warning'"
+                   th:text="'Medium (' + ${counts.medium.total} + ')'">Medium</a>
                 <a th:href="@{/dashboard(band='LOW')}" class="btn btn-sm"
-                   th:classappend="${view.band == 'LOW'} ? 'btn-success' : 'btn-outline-success'"
-                   th:text="'Low (' + ${view.lowCount} + ')'">Low</a>
+                   th:classappend="${view.band.name() == 'LOW'} ? 'btn-success' : 'btn-outline-success'"
+                   th:text="'Low (' + ${counts.low.total} + ')'">Low</a>
                 <a th:href="@{/dashboard(band='ALL')}" class="btn btn-sm"
-                   th:classappend="${view.band == 'ALL'} ? 'btn-secondary' : 'btn-outline-secondary'"
-                   th:text="'All (' + (${view.highCount} + ${view.mediumCount} + ${view.lowCount}) + ')'">All</a>
+                   th:classappend="${view.band.name() == 'ALL'} ? 'btn-secondary' : 'btn-outline-secondary'"
+                   th:text="'All (' + ${counts.all.total} + ')'">All</a>
             </div>
 
-            <table class="table table-hover align-middle" th:if="${view.scored}">
+            <table class="table table-hover align-middle" th:if="${scored}">
                 <thead>
                 <tr>
                     <th>Customer</th>
@@ -109,16 +111,16 @@
                     <td th:text="${row.contract}">contract</td>
                     <td th:text="${row.tenure}">0</td>
                     <td th:text="${#numbers.formatDecimal(row.monthlyCharges, 1, 2)}">0</td>
-                    <td th:text="${row.churnPercentage}">0%</td>
+                    <td th:text="${'%.1f%%'.formatted(row.churnProbability * 100)}">0%</td>
                     <td>
                         <span class="badge"
-                              th:classappend="${row.riskBand == 'HIGH'} ? 'bg-danger'
-                                              : (${row.riskBand == 'MEDIUM'} ? 'bg-warning text-dark' : 'bg-success')"
+                              th:classappend="${row.riskBand.name() == 'HIGH'} ? 'bg-danger'
+                                              : (${row.riskBand.name() == 'MEDIUM'} ? 'bg-warning text-dark' : 'bg-success')"
                               th:text="${row.riskBand}">BAND</span>
                     </td>
                     <td>
                         <span th:text="${row.actionStatus}"
-                              th:classappend="${row.actionStatus == 'UNFLAGGED'} ? 'text-muted' : ''">status</span>
+                              th:classappend="${row.actionStatus.name() == 'UNFLAGGED'} ? 'text-muted' : ''">status</span>
                     </td>
                     <td>
                         <a th:href="@{/dashboard/customer/{id}(id=${row.customerId})}"
@@ -128,7 +130,7 @@
                 </tbody>
             </table>
 
-            <div class="alert alert-light border" th:if="${view.scored and #lists.isEmpty(view.rows)}">
+            <div class="alert alert-light border" th:if="${scored and #lists.isEmpty(view.rows)}">
                 No customers in this risk band.
             </div>
 

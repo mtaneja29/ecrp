@@ -23,10 +23,11 @@
                 <div class="card-body">
                     <h5 class="card-title">Risk assessment</h5>
                     <p class="mb-1">Churn probability:
-                        <strong th:text="${review.churnPercentage}">0%</strong>
+                        <strong th:text="${'%.1f%%'.formatted(review.prediction.churnProbability * 100)}">0%</strong>
+                        <!--/* .name() is needed: an enum never equals a text, so without it the colours would be wrong */-->
                         <span class="badge ms-2"
-                              th:classappend="${review.prediction.riskBand == 'HIGH'} ? 'bg-danger'
-                                              : (${review.prediction.riskBand == 'MEDIUM'} ? 'bg-warning text-dark' : 'bg-success')"
+                              th:classappend="${review.prediction.riskBand.name() == 'HIGH'} ? 'bg-danger'
+                                              : (${review.prediction.riskBand.name() == 'MEDIUM'} ? 'bg-warning text-dark' : 'bg-success')"
                               th:text="${review.prediction.riskBand}">BAND</span>
                     </p>
                     <p class="mb-1">Status: <span th:text="${review.prediction.actionStatus}">PENDING</span></p>

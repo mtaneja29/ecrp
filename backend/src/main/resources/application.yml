@@ -6,3 +6,12 @@ spring:
   jpa:
     # by default JPA remembers every customer until the web request ends, so a big scan runs out of memory
     open-in-view: false
+  servlet:
+    multipart:
+      # read an upload only once its controller is known, so a too large file gets the right kind of
+      # error: JSON for the API, a message on the page for the website
+      resolve-lazily: true
+server:
+  tomcat:
+    # read a too large upload to the end; otherwise the browser loses the connection and never sees the error
+    max-swallow-size: -1

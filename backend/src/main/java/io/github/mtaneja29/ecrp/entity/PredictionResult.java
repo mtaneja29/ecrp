@@ -4,6 +4,8 @@ import java.time.LocalDateTime;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -21,9 +23,15 @@ public class PredictionResult {
     private Long customerId;
 
     private Double churnProbability;
-    private String riskBand;
+
+    // STRING stores the name; the default stores its position, which breaks if the order ever changes
+    @Enumerated(EnumType.STRING)
+    private RiskBand riskBand;
+
     private LocalDateTime assessedAt;
-    private String actionStatus;
+
+    @Enumerated(EnumType.STRING)
+    private ActionStatus actionStatus;
 
     public PredictionResult() {
     }
@@ -52,11 +60,11 @@ public class PredictionResult {
         this.churnProbability = churnProbability;
     }
 
-    public String getRiskBand() {
+    public RiskBand getRiskBand() {
         return riskBand;
     }
 
-    public void setRiskBand(String riskBand) {
+    public void setRiskBand(RiskBand riskBand) {
         this.riskBand = riskBand;
     }
 
@@ -68,11 +76,11 @@ public class PredictionResult {
         this.assessedAt = assessedAt;
     }
 
-    public String getActionStatus() {
+    public ActionStatus getActionStatus() {
         return actionStatus;
     }
 
-    public void setActionStatus(String actionStatus) {
+    public void setActionStatus(ActionStatus actionStatus) {
         this.actionStatus = actionStatus;
     }
 }

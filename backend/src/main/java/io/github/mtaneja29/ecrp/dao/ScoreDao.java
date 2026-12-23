@@ -22,7 +22,7 @@ public class ScoreDao {
                 assessed_at = new.assessed_at
             """;
 
-    private JdbcTemplate jdbcTemplate;
+    private final JdbcTemplate jdbcTemplate;
 
     @Autowired
     public ScoreDao(JdbcTemplate theJdbcTemplate) {

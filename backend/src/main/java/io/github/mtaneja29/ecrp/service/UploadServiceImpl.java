@@ -15,6 +15,8 @@ import java.util.Set;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -28,6 +30,8 @@ import jakarta.persistence.EntityManager;
 
 @Service
 public class UploadServiceImpl implements UploadService {
+
+    private static final Logger log = LoggerFactory.getLogger(UploadServiceImpl.class);
 
     private static final List<String> REQUIRED_COLUMNS = List.of(
             "customerID", "gender", "SeniorCitizen", "Partner", "Dependents",
@@ -55,10 +59,10 @@ public class UploadServiceImpl implements UploadService {
     // size of the external_id column
     private static final int MAX_ID_LENGTH = 32;
 
-    private CustomerRepository customerRepository;
-    private EntityManager entityManager;
-    private TransactionTemplate transactionTemplate;
-    private DataLock dataLock;
+    private final CustomerRepository customerRepository;
+    private final EntityManager entityManager;
+    private final TransactionTemplate transactionTemplate;
+    private final DataLock dataLock;
 
     @Autowired
     public UploadServiceImpl(CustomerRepository theCustomerRepository,
@@ -77,7 +81,11 @@ public class UploadServiceImpl implements UploadService {
         try {
             // TransactionTemplate instead of @Transactional, so the commit happens before the
             // lock is released: a scan can't start until the new data is really there
-            return transactionTemplate.execute(status -> replaceCustomers(theFile));
+            UploadReceipt receipt = transactionTemplate.execute(status -> replaceCustomers(theFile));
+            // counts only: the sample errors quote the file, which is customer data
+            log.info("Upload finished: {} rows received, {} loaded, {} skipped",
+                    receipt.rowsReceived(), receipt.rowsLoaded(), receipt.rowsSkipped());
+            return receipt;
         }
         finally {
             dataLock.release();
