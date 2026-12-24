@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <body>
 
 <!-- shared sidebar; 'active' marks the current screen -->
@@ -12,18 +13,25 @@
         <small class="text-secondary">Engage Customer Retention Platform</small>
     </a>
 
-    <ul class="nav nav-pills flex-column gap-1">
+    <!--/* error.html uses this sidebar too, and an error can happen before anyone has logged in */-->
+    <ul class="nav nav-pills flex-column gap-1" sec:authorize="isAuthenticated()">
         <li class="nav-item">
             <a th:href="@{/dashboard}" class="nav-link text-white"
                th:classappend="${active == 'dashboard'} ? 'active'">Dashboard</a>
         </li>
-        <li class="nav-item">
+        <li class="nav-item" sec:authorize="hasRole('ADMIN')">
             <a th:href="@{/upload}" class="nav-link text-white"
                th:classappend="${active == 'upload'} ? 'active'">Upload data</a>
         </li>
     </ul>
 
-    <div class="mt-auto small text-secondary">app v1</div>
+    <div class="mt-auto">
+        <form th:action="@{/logout}" method="POST" class="mb-3" sec:authorize="isAuthenticated()">
+            <div class="small mb-2">Logged in as <strong sec:authentication="name">username</strong></div>
+            <button type="submit" class="btn btn-outline-light btn-sm w-100">Log out</button>
+        </form>
+        <div class="small text-secondary">app v1</div>
+    </div>
 </nav>
 
 </body>

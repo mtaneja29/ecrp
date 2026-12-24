@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -45,6 +46,7 @@ import io.github.mtaneja29.ecrp.service.ScanService;
 import io.github.mtaneja29.ecrp.service.UploadService;
 
 /** What the HTML pages show, above all when something goes wrong. */
+@AutoConfigureMockMvc(addFilters = false) // no login here; AccessTest checks who may do what
 @WebMvcTest({UploadController.class, DashboardController.class})
 class PagesTest {
 

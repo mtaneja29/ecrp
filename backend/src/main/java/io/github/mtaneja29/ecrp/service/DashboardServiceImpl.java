@@ -93,7 +93,7 @@ public class DashboardServiceImpl implements DashboardService {
             throw new CustomerNotFoundException(
                     "Customer " + customerId + " no longer exists or has not been scored yet");
         }
-        log.info("Customer {} unflagged", customerId);
+        log.info("Customer {} unflagged by {}", customerId, CurrentUser.name());
     }
 
     @Override
@@ -102,7 +102,7 @@ public class DashboardServiceImpl implements DashboardService {
         try {
             // predictions go too (ON DELETE CASCADE)
             customerRepository.deleteAllInBatch();
-            log.info("All customers and predictions cleared");
+            log.info("All customers and predictions cleared by {}", CurrentUser.name());
         }
         finally {
             dataLock.release();

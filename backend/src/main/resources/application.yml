@@ -8,10 +8,15 @@ spring:
     open-in-view: false
   servlet:
     multipart:
-      # read an upload only once its controller is known, so a too large file gets the right kind of
-      # error: JSON for the API, a message on the page for the website
+      # read an upload only once its controller is known, so ApiExceptionHandler can answer a too large
+      # file with JSON
       resolve-lazily: true
 server:
   tomcat:
     # read a too large upload to the end; otherwise the browser loses the connection and never sees the error
     max-swallow-size: -1
+springdoc:
+  swagger-ui:
+    csrf:
+      # Swagger's "Try it out" sends the CSRF token too
+      enabled: true

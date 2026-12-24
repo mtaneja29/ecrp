@@ -83,8 +83,8 @@ public class UploadServiceImpl implements UploadService {
             // lock is released: a scan can't start until the new data is really there
             UploadReceipt receipt = transactionTemplate.execute(status -> replaceCustomers(theFile));
             // counts only: the sample errors quote the file, which is customer data
-            log.info("Upload finished: {} rows received, {} loaded, {} skipped",
-                    receipt.rowsReceived(), receipt.rowsLoaded(), receipt.rowsSkipped());
+            log.info("Upload by {} finished: {} rows received, {} loaded, {} skipped",
+                    CurrentUser.name(), receipt.rowsReceived(), receipt.rowsLoaded(), receipt.rowsSkipped());
             return receipt;
         }
         finally {
