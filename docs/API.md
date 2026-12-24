@@ -9,6 +9,7 @@ When the app is running, interactive documentation is available via Swagger UI a
 `/v3/api-docs`. This document is the static reference.
 
 - **Base URL:** `http://localhost:8080/api`
+- **Login:** every endpoint needs one, see [Logging in](#logging-in).
 - **Format:** JSON. `churnProbability` is a number from 0 to 1, so `0.865` means 86.5%.
 - **Errors:** the endpoints below report problems in this shape; `detail` says what went wrong. A wrong
   path, method or content type gets Spring Boot's default error JSON instead:
@@ -22,16 +23,56 @@ When the app is running, interactive documentation is available via Swagger UI a
 
 ---
 
+## Logging in
+
+The API uses the same accounts and the same login as the web pages. In the browser, log in at
+http://localhost:8080/login first, then open Swagger UI; "Try it out" works from there.
+
+A script needs two cookies: `JSESSIONID` is the login, and `XSRF-TOKEN` holds a token that every
+`POST` and `DELETE` must repeat in an `X-XSRF-TOKEN` header. The token proves that the request comes
+from you and not from another website (CSRF protection). With curl, in Git Bash, macOS or Linux:
+
+```bash
+# 1. open the login page to get a token
+curl -s -o /dev/null -c cookies.txt http://localhost:8080/login
+TOKEN=$(awk '/XSRF-TOKEN/ {print $7}' cookies.txt)
+
+# 2. log in (put in your password); a wrong password prints an address ending in /login?error
+curl -s -o /dev/null -w '%{redirect_url}\n' -b cookies.txt -c cookies.txt -H "X-XSRF-TOKEN: $TOKEN" \
+     --data-urlencode "username=agent" --data-urlencode "password=YOUR_PASSWORD" http://localhost:8080/login
+
+# 3. the login changed the token, so read it again
+TOKEN=$(awk '/XSRF-TOKEN/ {print $7}' cookies.txt)
+
+# 4. use the API
+curl -b cookies.txt "http://localhost:8080/api/customers?band=HIGH"
+curl -b cookies.txt -H "X-XSRF-TOKEN: $TOKEN" -X POST http://localhost:8080/api/scan
+```
+
+`cookies.txt` holds your login, so delete it afterwards. A login ends after 30 minutes without a request.
+
+Without a login the answer is `401` (`403` if a `POST` or `DELETE` also lacks the token). A role
+that isn't allowed to do something, or a missing or old token, gives `403`; `detail` says which of
+the two it is:
+
+```json
+{ "title": "Forbidden", "status": 403, "detail": "Your account is not allowed to do this.", "instance": "/api/scan" }
+```
+
+---
+
 ## Endpoints
 
-| Method | Path | Purpose |
-|---|---|---|
-| POST | `/api/upload` | upload a customer CSV and score it |
-| GET | `/api/customers` | list scored customers by risk band, paginated |
-| GET | `/api/customers/{id}` | get one customer with prediction and flag reasons |
-| POST | `/api/scan` | re-run predictions for all customers |
-| POST | `/api/customers/{id}/unflag` | mark a customer as handled |
-| DELETE | `/api/customers` | delete all customers and predictions |
+| Method | Path | Purpose | Roles |
+|---|---|---|---|
+| POST | `/api/upload` | upload a customer CSV and score it | admin |
+| GET | `/api/customers` | list scored customers by risk band, paginated | all |
+| GET | `/api/customers/{id}` | get one customer with prediction and flag reasons | all |
+| POST | `/api/scan` | re-run predictions for all customers | admin, agent |
+| POST | `/api/customers/{id}/unflag` | mark a customer as handled | all |
+| DELETE | `/api/customers` | delete all customers and predictions | admin |
+
+"All" means admin, agent and demo. Any endpoint can also answer `401` or `403`, as described above.
 
 ---
 
@@ -189,6 +230,8 @@ Deletes all customer data and predictions.
 | 200 | success, response body returned |
 | 204 | success, no content |
 | 400 | bad request (no file, a file that can't be used, or an invalid `band`, `page` or `id`) |
+| 401 | not logged in |
+| 403 | the role is not allowed to do this, or the CSRF token is missing or old |
 | 404 | customer not found or not yet scored |
 | 409 | another upload, scan or clear is still running |
 | 413 | the uploaded file is too large |

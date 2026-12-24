@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <meta charset="UTF-8">
     <title>ECRP - Dashboard</title>
@@ -19,11 +20,13 @@
             <div class="d-flex justify-content-between align-items-center">
                 <h2>Churn Risk Dashboard</h2>
                 <div>
-                    <form th:action="@{/dashboard/scan}" method="POST" class="d-inline">
+                    <form th:action="@{/dashboard/scan}" method="POST" class="d-inline"
+                          sec:authorize="hasAnyRole('ADMIN', 'AGENT')">
                         <button type="submit" class="btn btn-outline-primary btn-sm"
                                 th:disabled="${counts.totalCustomers == 0}">Re-run predictions</button>
                     </form>
                     <form th:action="@{/dashboard/clear}" method="POST" class="d-inline"
+                          sec:authorize="hasRole('ADMIN')"
                           onsubmit="return confirm('Delete ALL customer data and predictions?');">
                         <button type="submit" class="btn btn-outline-danger btn-sm"
                                 th:disabled="${counts.totalCustomers == 0}">Clear data</button>
@@ -70,10 +73,13 @@
             </div>
 
             <div class="alert alert-warning" th:if="${!scored and counts.totalCustomers > 0}">
-                Customers are loaded but not scored yet - click "Re-run predictions".
+                Customers are loaded but not scored yet<span
+                    sec:authorize="hasAnyRole('ADMIN', 'AGENT')"> - click "Re-run predictions"</span>.
             </div>
             <div class="alert alert-info" th:if="${counts.totalCustomers == 0}">
-                No customer data yet - <a th:href="@{/upload}">upload a CSV</a> to get started.
+                No customer data yet.
+                <span sec:authorize="hasRole('ADMIN')"><a th:href="@{/upload}">Upload a CSV</a> to get started.</span>
+                <span sec:authorize="!hasRole('ADMIN')">Ask an admin to upload a file.</span>
             </div>
 
             <!--/* .name() is needed: an enum never equals a text, so without it the colours would be wrong */-->

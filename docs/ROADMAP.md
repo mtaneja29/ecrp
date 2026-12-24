@@ -4,9 +4,9 @@ Planned integrations and improvements, beyond the current working proof of conce
 point says otherwise, it is not built yet; this is the intended direction of the project.
 
 **Current state:** a company can upload customer data, the model scores every customer's
-churn risk, and an agent works the at-risk list from a dashboard (review, unflag). Two
-services (Spring Boot + FastAPI/scikit-learn) over MySQL, with a documented REST API and
-Swagger.
+churn risk, and an agent works the at-risk list from a dashboard (review, unflag). Pages and
+API need a login, with three roles (admin, agent, demo). Two services (Spring Boot +
+FastAPI/scikit-learn) over MySQL, with a documented REST API and Swagger.
 
 ---
 
@@ -49,7 +49,8 @@ The core missing half of the product: acting on the predictions, not just surfac
 
 ## 4. Security & hardening
 
-- **Authentication** — Spring Security login for agents accessing the dashboard and API.
+- **Safer public login** — HTTPS with secure cookies, and a limit on failed logins, before the
+  hosted demo opens. The login itself is built.
 - **Network isolation** — restrict the ML service to internal access only; it should never be
   publicly reachable.
 - **Environment configuration** — separate dev/prod configuration and secrets management.

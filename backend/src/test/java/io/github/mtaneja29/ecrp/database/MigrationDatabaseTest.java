@@ -46,6 +46,6 @@ class MigrationDatabaseTest extends DatabaseTest {
         assertThat(jdbc.queryForList("SELECT CAST(churn_probability AS CHAR) FROM prediction_result"
                 + " ORDER BY customer_id", String.class))
                 .containsExactly("0.2000", "0.3000");
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
     }
 }

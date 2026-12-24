@@ -70,7 +70,7 @@ public class ScanServiceImpl implements ScanService {
         dataLock.acquire();
         try {
             int scored = scoreEveryone();
-            log.info("Scan finished: {} customers scored", scored);
+            log.info("Scan by {} finished: {} customers scored", CurrentUser.name(), scored);
             return scored;
         }
         catch (RuntimeException exc) {

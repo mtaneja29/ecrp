@@ -49,8 +49,8 @@ independently.
 
 ## Tech stack
 
-Java 21 · Spring Boot 4 · Spring Data JPA · Thymeleaf · MySQL · Flyway · springdoc-openapi (Swagger) ·
-Python 3.12 · FastAPI · scikit-learn · pandas.
+Java 21 · Spring Boot 4 · Spring Security · Spring Data JPA · Thymeleaf · MySQL · Flyway ·
+springdoc-openapi (Swagger) · Python 3.12 · FastAPI · scikit-learn · pandas.
 
 ## Getting started
 
@@ -67,8 +67,11 @@ In MySQL Workbench, connect as `root`, open `database/churnpredictor-setup.sql`,
 `churnpredictor` database and a user of the same name. Don't save the edited file, so your
 password stays out of git.
 
-The backend creates the tables itself when it first starts. If you already have the database
-from an earlier version, just start the backend: it updates the tables and keeps your data.
+The backend creates the tables itself when it first starts.
+
+**Updating from an earlier version?** Keep your database and your `application.properties`; the
+backend updates the tables and keeps your data. Only add the three `ecrp.*-password` lines from the
+template to your `application.properties`, or nobody can log in.
 
 ### 2. Configure the backend
 
@@ -78,7 +81,16 @@ Copy the template and put the password from step 1 into `spring.datasource.passw
 cp backend/src/main/resources/application.properties.example backend/src/main/resources/application.properties
 ```
 
-`application.properties` is gitignored, so the password is never committed.
+In the same file, choose passwords for the three logins (plain letters and digits). If you leave
+one blank, that account doesn't exist. To change a password later, edit it here and restart.
+
+| Username | Can do |
+|---|---|
+| `admin` | everything, including uploading a file and clearing all data |
+| `agent` | view customers, unflag them and re-run predictions |
+| `demo` | view customers and unflag them |
+
+`application.properties` is gitignored, so the passwords are never committed.
 
 ### 3. Start the ML service (port 8000)
 
@@ -102,9 +114,10 @@ Or open the `backend` folder in IntelliJ IDEA and run `EcrpApplication`.
 
 ### 5. Try it
 
-Open http://localhost:8080/. With an empty database you land on the upload page. Upload
-`ml-service/dummy-customers.csv` (38 valid rows + 2 intentionally invalid, to show upload
-validation) and the dashboard fills with scored customers.
+Open http://localhost:8080/ and log in as `admin`. With an empty database you land on the upload
+page. Upload `ml-service/dummy-customers.csv` (38 valid rows + 2 intentionally invalid, to show
+upload validation) and the dashboard fills with scored customers. Log in as `agent` or `demo` to
+see what the other roles can do.
 
 ### Troubleshooting
 
@@ -113,6 +126,7 @@ validation) and the dashboard fills with scored customers.
 | `release version 21 not supported` | The build is using an older JDK; point it at Java 21. |
 | `Access denied for user 'churnpredictor'` | The password in `application.properties` doesn't match step 1. |
 | `Communications link failure` | MySQL isn't running. |
+| The login page refuses the right password | The account's password in `application.properties` is missing or blank, or the backend wasn't restarted after a change. |
 | Scan fails with "the ML service is unreachable" | The ML service from step 3 isn't running. |
 
 ### Running the tests
@@ -130,6 +144,8 @@ GitHub Actions runs everything on every pull request and every push to `main`.
 
 ## Features
 
+- Login with three roles (admin, agent, demo) for the pages and the API. The log shows who
+  uploaded, scanned, cleared or unflagged.
 - CSV upload with row-level validation and a load receipt (received / loaded / skipped with
   reasons). A new upload replaces the current dataset, all or nothing: a file that can't be
   used changes nothing.
@@ -147,7 +163,7 @@ GitHub Actions runs everything on every pull request and every push to `main`.
 A static REST API reference is in [docs/API.md](docs/API.md). With the app running,
 interactive docs are also available at:
 
-- **Swagger UI:** http://localhost:8080/swagger-ui/index.html
+- **Swagger UI:** http://localhost:8080/swagger-ui/index.html (log in first)
 - **ML service (FastAPI) docs:** http://localhost:8000/docs
 
 ## Model
@@ -157,5 +173,5 @@ documented in full in [docs/MODEL.md](docs/MODEL.md).
 
 ## Roadmap
 
-Planned integrations (LLM-assisted retention workflow, model retraining, security, cloud
+Planned integrations (LLM-assisted retention workflow, model retraining, hardening, cloud
 deployment) are described in [docs/ROADMAP.md](docs/ROADMAP.md).

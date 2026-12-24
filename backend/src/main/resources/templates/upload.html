@@ -29,9 +29,12 @@
             </div>
             <div class="alert alert-warning" th:if="${scanWarning}" th:text="${scanWarning}"></div>
 
-            <form th:action="@{/upload}" method="POST" enctype="multipart/form-data">
+            <form id="upload-form" th:action="@{/upload}" method="POST" enctype="multipart/form-data">
                 <div class="mb-3">
-                    <input type="file" name="file" accept=".csv" class="form-control">
+                    <input type="file" id="file" name="file" accept=".csv" class="form-control"
+                           aria-label="CSV file" aria-describedby="too-large" th:data-max-bytes="${maxFileBytes}">
+                    <!--/* Bootstrap shows this only while the input above has the class is-invalid */-->
+                    <div id="too-large" class="invalid-feedback" role="alert">That file is too large to upload.</div>
                 </div>
                 <button type="submit" class="btn btn-primary">Upload</button>
             </form>
@@ -52,6 +55,19 @@
     </main>
 
 </div>
+
+<script>
+    // check the size before sending: the server also refuses a too large file, but only with the general error page
+    const fileInput = document.getElementById('file');
+    document.getElementById('upload-form').addEventListener('submit', event => {
+        const file = fileInput.files[0];
+        const tooLarge = file !== undefined && file.size > Number(fileInput.dataset.maxBytes);
+        fileInput.classList.toggle('is-invalid', tooLarge);
+        if (tooLarge) {
+            event.preventDefault();
+        }
+    });
+</script>
 
 </body>
 </html>

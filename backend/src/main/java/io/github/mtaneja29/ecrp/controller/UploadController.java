@@ -1,9 +1,12 @@
 package io.github.mtaneja29.ecrp.controller;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.util.unit.DataSize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -14,18 +17,28 @@ import io.github.mtaneja29.ecrp.service.MlServiceException;
 import io.github.mtaneja29.ecrp.service.ScanService;
 import io.github.mtaneja29.ecrp.service.UploadService;
 
-/** The upload page. It shows upload problems itself; PageExceptionHandler handles a file that is too large. */
+/** The upload page. It shows upload problems itself, on the same page. */
 @Controller
 @RequestMapping("/upload")
 public class UploadController {
 
     private final UploadService uploadService;
     private final ScanService scanService;
+    private final DataSize maxFileSize;
 
     @Autowired
-    public UploadController(UploadService theUploadService, ScanService theScanService) {
+    public UploadController(UploadService theUploadService,
+                            ScanService theScanService,
+                            @Value("${spring.servlet.multipart.max-file-size:1MB}") DataSize theMaxFileSize) {
         uploadService = theUploadService;
         scanService = theScanService;
+        maxFileSize = theMaxFileSize;
+    }
+
+    // for the size check in upload.html; 1MB is also what Spring uses when the setting is missing
+    @ModelAttribute("maxFileBytes")
+    public long maxFileBytes() {
+        return maxFileSize.toBytes();
     }
 
     @GetMapping
