@@ -13,7 +13,7 @@ public interface DashboardService {
     CustomerReview getReview(Long customerId);
 
     /**
-     * Marks a customer as handled.
+     * Marks a customer as handled and remembers who did it. Doing it again changes nothing.
      *
      * @throws CustomerNotFoundException if the customer does not exist or has not been scored
      * @throws DataBusyException if an upload is still replacing the data
@@ -21,7 +21,7 @@ public interface DashboardService {
     void unflag(Long customerId);
 
     /**
-     * Deletes all customers and their predictions.
+     * Deletes all customers with their predictions and history.
      *
      * @throws DataBusyException if an upload, scan or clear is already running
      */

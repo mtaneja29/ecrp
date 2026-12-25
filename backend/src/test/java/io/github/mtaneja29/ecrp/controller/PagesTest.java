@@ -13,6 +13,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -130,20 +133,24 @@ class PagesTest {
     }
 
     @Test
-    void reviewPageShowsTheCustomerAndTheColourOfTheBand() throws Exception {
+    void reviewPageShowsTheCustomerTheColourOfTheBandAndTheLocalTime() throws Exception {
         Customer asha = new Customer();
         asha.setId(7L);
         asha.setExternalId("ASHA");
         PredictionResult prediction = new PredictionResult();
         prediction.setChurnProbability(0.865);
         prediction.setRiskBand(RiskBand.HIGH);
+        prediction.setAssessedAt(LocalDateTime.of(2026, 1, 15, 14, 30).atZone(ZoneId.systemDefault()).toInstant());
         when(dashboardService.getReview(7L)).thenReturn(new CustomerReview(
-                CustomerDetails.from(asha), PredictionDetails.from(prediction), List.of()));
+                CustomerDetails.from(asha), PredictionDetails.from(prediction),
+                List.of("Month-to-month contract"), List.of()));
 
         mockMvc.perform(get("/dashboard/customer/7"))
                 .andExpect(content().string(containsString("ASHA")))
                 .andExpect(content().string(containsString("86.5%")))
-                .andExpect(content().string(containsString("badge ms-2 bg-danger")));
+                .andExpect(content().string(containsString("badge ms-2 bg-danger")))
+                .andExpect(content().string(containsString("Month-to-month contract")))
+                .andExpect(content().string(containsString("15 Jan 2026 14:30")));
     }
 
     @Test
@@ -165,8 +172,8 @@ class PagesTest {
 
     private DashboardView dashboardWithAsha() {
         RiskRow asha = new RiskRow(7L, "ASHA", "One year", 5, 29.85, 0.0015, RiskBand.HIGH, ActionStatus.PENDING);
-        BandCount one = new BandCount(1, 1);
-        BandCount none = new BandCount(0, 0);
+        BandCount one = new BandCount(1, 1, new BigDecimal("0.04"));
+        BandCount none = new BandCount(0, 0, BigDecimal.ZERO);
         return new DashboardView(new DashboardCounts(1, one, one, none, none), BandFilter.HIGH, 0, 2, List.of(asha));
     }
 }

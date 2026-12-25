@@ -1,6 +1,7 @@
 package io.github.mtaneja29.ecrp.service;
 
-import java.util.ArrayList;
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -9,6 +10,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -17,6 +19,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import io.github.mtaneja29.ecrp.dao.ActionHistoryRepository;
+import io.github.mtaneja29.ecrp.dao.BandTotals;
 import io.github.mtaneja29.ecrp.dao.CustomerRepository;
 import io.github.mtaneja29.ecrp.dao.PredictionResultRepository;
 import io.github.mtaneja29.ecrp.dto.BandCount;
@@ -25,8 +29,10 @@ import io.github.mtaneja29.ecrp.dto.CustomerDetails;
 import io.github.mtaneja29.ecrp.dto.CustomerReview;
 import io.github.mtaneja29.ecrp.dto.DashboardCounts;
 import io.github.mtaneja29.ecrp.dto.DashboardView;
+import io.github.mtaneja29.ecrp.dto.HistoryEntry;
 import io.github.mtaneja29.ecrp.dto.PredictionDetails;
 import io.github.mtaneja29.ecrp.dto.RiskRow;
+import io.github.mtaneja29.ecrp.entity.ActionHistory;
 import io.github.mtaneja29.ecrp.entity.ActionStatus;
 import io.github.mtaneja29.ecrp.entity.Customer;
 import io.github.mtaneja29.ecrp.entity.PredictionResult;
@@ -42,16 +48,21 @@ public class DashboardServiceImpl implements DashboardService {
     // the database skips page * PAGE_SIZE rows, and that number has to fit in an int
     private static final int MAX_PAGE = Integer.MAX_VALUE / PAGE_SIZE;
 
+    private static final BandCount EMPTY_BAND = new BandCount(0, 0, new BigDecimal("0.00"));
+
     private final CustomerRepository customerRepository;
     private final PredictionResultRepository predictionResultRepository;
+    private final ActionHistoryRepository actionHistoryRepository;
     private final DataLock dataLock;
 
     @Autowired
     public DashboardServiceImpl(CustomerRepository theCustomerRepository,
                                 PredictionResultRepository thePredictionResultRepository,
+                                ActionHistoryRepository theActionHistoryRepository,
                                 DataLock theDataLock) {
         customerRepository = theCustomerRepository;
         predictionResultRepository = thePredictionResultRepository;
+        actionHistoryRepository = theActionHistoryRepository;
         dataLock = theDataLock;
     }
 
@@ -66,6 +77,7 @@ public class DashboardServiceImpl implements DashboardService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public CustomerReview getReview(Long customerId) {
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new CustomerNotFoundException("No customer with id " + customerId));
@@ -73,36 +85,48 @@ public class DashboardServiceImpl implements DashboardService {
                 .orElseThrow(() -> new CustomerNotFoundException(
                         "Customer " + customerId + " has not been scored yet"));
 
-        return new CustomerReview(
-                CustomerDetails.from(customer), PredictionDetails.from(prediction), reasonsFor(customer));
+        List<HistoryEntry> history = actionHistoryRepository.findByCustomerIdOrderByIdDesc(customerId).stream()
+                .map(HistoryEntry::from)
+                .toList();
+
+        return new CustomerReview(CustomerDetails.from(customer), PredictionDetails.from(prediction),
+                toReasons(prediction.getReasons()), history);
     }
 
     // an upload locks the old rows until it is done; after 5 seconds say "busy" instead of hanging
     @Override
     @Transactional(timeout = 5)
     public void unflag(Long customerId) {
-        int updated;
         try {
-            updated = predictionResultRepository.markUnflagged(customerId);
+            if (predictionResultRepository.markUnflagged(customerId) == 1) {
+                actionHistoryRepository.save(new ActionHistory(
+                        customerId, ActionStatus.UNFLAGGED, CurrentUser.name(), Instant.now()));
+                log.info("Customer {} unflagged by {}", customerId, CurrentUser.name());
+            }
+            // nothing changed: fine if already unflagged, but the customer may also be gone,
+            // e.g. the page was opened before a new upload replaced the customers
+            else if (!predictionResultRepository.existsByCustomerId(customerId)) {
+                throw new CustomerNotFoundException(
+                        "Customer " + customerId + " no longer exists or has not been scored yet");
+            }
         }
-        catch (QueryTimeoutException exc) {
+        // the second one: this and an upload or clear wait for each other (a deadlock), so MySQL cancels one of them
+        catch (QueryTimeoutException | PessimisticLockingFailureException exc) {
             throw new DataBusyException();
         }
-        // 0 rows: e.g. the page was opened before a new upload replaced the customers
-        if (updated == 0) {
-            throw new CustomerNotFoundException(
-                    "Customer " + customerId + " no longer exists or has not been scored yet");
-        }
-        log.info("Customer {} unflagged by {}", customerId, CurrentUser.name());
     }
 
     @Override
     public void clearAll() {
         dataLock.acquire();
         try {
-            // predictions go too (ON DELETE CASCADE)
+            // predictions and history go too (ON DELETE CASCADE)
             customerRepository.deleteAllInBatch();
             log.info("All customers and predictions cleared by {}", CurrentUser.name());
+        }
+        // an unflag at the very same moment can make MySQL cancel this one, see unflag()
+        catch (PessimisticLockingFailureException exc) {
+            throw new DataBusyException();
         }
         finally {
             dataLock.release();
@@ -110,19 +134,23 @@ public class DashboardServiceImpl implements DashboardService {
     }
 
     private DashboardCounts countCustomers() {
-        BandCount high = countBand(RiskBand.HIGH);
-        BandCount medium = countBand(RiskBand.MEDIUM);
-        BandCount low = countBand(RiskBand.LOW);
+        List<BandTotals> totals = predictionResultRepository.addUpBands();
+        BandCount high = findBand(totals, RiskBand.HIGH);
+        BandCount medium = findBand(totals, RiskBand.MEDIUM);
+        BandCount low = findBand(totals, RiskBand.LOW);
         BandCount all = new BandCount(
                 high.total() + medium.total() + low.total(),
-                high.pending() + medium.pending() + low.pending());
+                high.pending() + medium.pending() + low.pending(),
+                high.revenueAtRisk().add(medium.revenueAtRisk()).add(low.revenueAtRisk()));
         return new DashboardCounts(customerRepository.count(), all, high, medium, low);
     }
 
-    private BandCount countBand(RiskBand band) {
-        return new BandCount(
-                predictionResultRepository.countByRiskBand(band),
-                predictionResultRepository.countByRiskBandAndActionStatus(band, ActionStatus.PENDING));
+    private BandCount findBand(List<BandTotals> totals, RiskBand band) {
+        return totals.stream()
+                .filter(row -> row.getRiskBand() == band)
+                .map(row -> new BandCount(row.getTotal(), row.getPending(), row.getRevenueAtRisk()))
+                .findFirst()
+                .orElse(EMPTY_BAND);
     }
 
     private Page<PredictionResult> findNearestPage(BandFilter band, int page) {
@@ -157,36 +185,14 @@ public class DashboardServiceImpl implements DashboardService {
                 .toList();
     }
 
-    // each rule names an attribute that churns noticeably more often in the training data
-    private List<String> reasonsFor(Customer customer) {
-        List<String> reasons = new ArrayList<>();
-        if ("Month-to-month".equals(customer.getContract())) {
-            reasons.add("Month-to-month contract - no commitment; the contract type with the highest churn rate");
+    // the ML service gave these with the score, one per line; null and empty need a line of our own
+    private List<String> toReasons(String saved) {
+        if (saved == null) {
+            return List.of("This score was saved without reasons. Re-run predictions to see them.");
         }
-        if (customer.getTenure() != null && customer.getTenure() <= 12) {
-            reasons.add("New customer (" + customer.getTenure() + " months)"
-                    + " - churn risk is highest early in the relationship");
+        if (saved.isEmpty()) {
+            return List.of("Nothing stands out: no single factor raises this customer's risk much above average.");
         }
-        if ("Fiber optic".equals(customer.getInternetService())) {
-            reasons.add("Fiber optic internet - historically the highest-churn service tier in this data");
-        }
-        if ("Electronic check".equals(customer.getPaymentMethod())) {
-            reasons.add("Pays by electronic check - the payment method with the highest churn rate");
-        }
-        if (customer.getMonthlyCharges() != null && customer.getMonthlyCharges() >= 70) {
-            reasons.add(String.format(
-                    "High monthly charges (%.2f) - customers paying 70+ a month churn about twice as often",
-                    customer.getMonthlyCharges()));
-        }
-        if ("No".equals(customer.getTechSupport())) {
-            reasons.add("No tech support add-on - support subscribers churn less");
-        }
-        if ("No".equals(customer.getOnlineSecurity())) {
-            reasons.add("No online security add-on - another retention-correlated service missing");
-        }
-        if (reasons.isEmpty()) {
-            reasons.add("No single high-risk attribute stands out; the score comes from the combination of factors.");
-        }
-        return reasons;
+        return saved.lines().toList();
     }
 }

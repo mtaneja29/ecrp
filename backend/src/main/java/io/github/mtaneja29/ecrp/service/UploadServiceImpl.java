@@ -18,6 +18,7 @@ import org.apache.commons.csv.CSVRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
@@ -87,6 +88,10 @@ public class UploadServiceImpl implements UploadService {
                     CurrentUser.name(), receipt.rowsReceived(), receipt.rowsLoaded(), receipt.rowsSkipped());
             return receipt;
         }
+        // an unflag at the very same moment can make MySQL cancel the upload; the old data is still there
+        catch (PessimisticLockingFailureException exc) {
+            throw new DataBusyException();
+        }
         finally {
             dataLock.release();
         }
@@ -118,7 +123,7 @@ public class UploadServiceImpl implements UploadService {
             }
 
             // DELETE, not TRUNCATE: TRUNCATE can't be rolled back, and it restarts ids at 1, so an old
-            // page could act on a different customer. Predictions go too (ON DELETE CASCADE).
+            // page could act on a different customer. Predictions and history go too (ON DELETE CASCADE).
             customerRepository.deleteAllInBatch();
 
             for (CSVRecord record : parser) {

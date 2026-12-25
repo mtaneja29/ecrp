@@ -11,6 +11,7 @@ import static org.springframework.security.test.web.servlet.response.SecurityMoc
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -67,6 +68,18 @@ class LoginDatabaseTest extends DatabaseTest {
         mockMvc.perform(formLogin().user(username).password(password))
                 .andExpect(unauthenticated())
                 .andExpect(redirectedUrl("/login?error"));
+    }
+
+    @Test
+    void apiLoginUsesTheSameAccounts() throws Exception {
+        MockHttpSession session = (MockHttpSession) mockMvc
+                .perform(formLogin("/api/login").user("agent").password("agent-test"))
+                .andExpect(status().isNoContent())
+                .andReturn().getRequest().getSession();
+
+        mockMvc.perform(get("/api/me").session(session))
+                .andExpect(jsonPath("$.username").value("agent"))
+                .andExpect(jsonPath("$.role").value("AGENT"));
     }
 
     @Test

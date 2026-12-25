@@ -9,7 +9,7 @@ import java.util.concurrent.Executors;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
-/** Stands in for the Python service: answers every customer with probability 0.9, HIGH. */
+/** Stands in for the Python service: answers every customer with probability 0.9, HIGH, two reasons. */
 class FakeMlService implements AutoCloseable {
 
     private final HttpServer server;
@@ -22,6 +22,9 @@ class FakeMlService implements AutoCloseable {
 
     /** The risk band given to every customer, as JSON. */
     String band = "\"HIGH\"";
+
+    /** The reasons given for every customer, as JSON. */
+    String reasons = "[\"Month-to-month contract\",\"Paperless billing\"]";
 
     /** The HTTP status of the answer. */
     int status = 200;
@@ -43,7 +46,8 @@ class FakeMlService implements AutoCloseable {
         duringScan.run();
 
         byte[] body = Collections.nCopies(customers - missing,
-                "{\"churn_probability\":0.9,\"risk_band\":" + band + "}").toString().getBytes(StandardCharsets.UTF_8);
+                "{\"churn_probability\":0.9,\"risk_band\":" + band + ",\"reasons\":" + reasons + "}")
+                .toString().getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/json");
         exchange.sendResponseHeaders(status, body.length);
         exchange.getResponseBody().write(body);

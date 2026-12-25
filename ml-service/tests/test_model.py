@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from app import META, band, model
+from factors import factor_parts
 
 CSV_PATH = Path(__file__).resolve().parent.parent / "Telco-Customer-Churn.csv"
 
@@ -43,3 +44,15 @@ def test_higher_bands_churn_more(scored):
     rate = scored.groupby(bands)["churned"].mean()
 
     assert rate["HIGH"] > rate["MEDIUM"] > rate["LOW"]
+
+
+def test_factor_parts_add_up_to_the_model_score():
+    # the reasons are only honest if the parts really are the model's own score (its log-odds)
+    data = pd.read_csv(CSV_PATH)
+    parts = factor_parts(model, data)
+
+    total = parts.sum(axis=1) + model["clf"].intercept_[0]
+
+    assert total.to_numpy() == pytest.approx(model.decision_function(data))
+    # fails if the model is retrained but model_meta.json is not updated with it
+    assert parts.mean().to_dict() == pytest.approx(META["average_parts"], abs=0.001)

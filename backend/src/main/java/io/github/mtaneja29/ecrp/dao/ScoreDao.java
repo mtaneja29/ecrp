@@ -14,11 +14,12 @@ public class ScoreDao {
     // action_status is missing from the UPDATE part on purpose: a rescan must not undo an agent's decision
     private static final String SAVE_SCORE = """
             INSERT INTO prediction_result
-                (customer_id, churn_probability, risk_band, assessed_at, action_status)
-            VALUES (?, ?, ?, ?, 'PENDING') AS new
+                (customer_id, churn_probability, risk_band, reasons, assessed_at, action_status)
+            VALUES (?, ?, ?, ?, ?, 'PENDING') AS new
             ON DUPLICATE KEY UPDATE
                 churn_probability = new.churn_probability,
                 risk_band = new.risk_band,
+                reasons = new.reasons,
                 assessed_at = new.assessed_at
             """;
 
@@ -32,7 +33,7 @@ public class ScoreDao {
     /**
      * Saves all the rows or none of them.
      *
-     * @param rows customer id, churn probability, risk band, assessed at
+     * @param rows customer id, churn probability, risk band, reasons (one per line), assessed at
      */
     @Transactional
     public void saveScores(List<Object[]> rows) {

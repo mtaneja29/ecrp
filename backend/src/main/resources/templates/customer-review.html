@@ -35,7 +35,7 @@
                         <span th:text="${#temporals.format(review.prediction.assessedAt, 'dd MMM yyyy HH:mm')}">-</span>
                     </p>
 
-                    <h6>Why this customer was flagged</h6>
+                    <h6>Reasons for this score</h6>
                     <ul class="mb-0">
                         <li th:each="reason : ${review.reasons}" th:text="${reason}">reason</li>
                     </ul>

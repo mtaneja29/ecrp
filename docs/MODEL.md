@@ -22,6 +22,22 @@ risk bands.
 - **Artifact:** `churn_model.joblib` (a complete preprocessing + model pipeline)
 - **Version:** `3.0` (recorded in `model_meta.json`)
 
+### Intended use
+
+**For:** helping retention agents decide which customers to contact first, and giving them a
+starting point for the conversation. A person always makes the decision.
+
+**Not for:**
+
+- setting prices, refusing service, credit decisions, or anything else that can harm a customer;
+- acting on a customer automatically, without a person looking at the case;
+- a different company's customers without retraining and testing on that company's data (§12).
+
+**Fairness:** `gender` is not used. `SeniorCitizen`, `Partner` and `Dependents` are used, so age
+group and family situation do affect the score, and "Senior citizen without dependents" can appear
+as a reason. The model's accuracy has not been compared between these groups. Do that before using
+it on real customers.
+
 ---
 
 ## 2. Dataset
@@ -178,7 +194,8 @@ other — a customer's bill is largely the sum of the services they have. When f
 like this, the model can split their shared signal between them in different ways, and the
 individual coefficients (even their signs) can change from one training run to the next. They
 still help the prediction as a group, but their individual coefficients are not read as
-standalone effects.
+standalone effects. The reasons shown to agents (§11) follow the same rule: they use these columns
+only added up as one group.
 
 ---
 
@@ -191,10 +208,11 @@ Running `python train.py`:
 3. Splits train/test 80/20 (§2), trains on the 80%, and prints the test ROC-AUC and the
    per-band table (§8).
 4. Refits the same pipeline on all 7,043 rows.
-5. Writes two artifacts:
+5. Works out what the average customer gets from each factor, which the reasons need (§11).
+6. Writes two artifacts:
    - `churn_model.joblib` — the refit pipeline.
    - `model_meta.json` — version, algorithm, row count, churn rate, band cut-offs, test
-     metrics, and the feature lists.
+     metrics, the average part of each factor, and the feature lists.
 
 Retraining is an explicit offline action. The model does not learn from data uploaded through
 the application — uploaded customers have no churn outcome, so there is nothing to learn from;
@@ -224,6 +242,11 @@ features before they reach the model:
   allowed values.
 - Numeric fields are range-checked: `tenure` 0–120, `MonthlyCharges` 0–500; `SeniorCitizen`
   must be 0 or 1.
+- NaN and Infinity are refused, and a batch can hold at most 20,000 customers (the size of the
+  chunks the backend sends).
+- A 422 answer lists at most 5 problems, each with a `field` and a `message`. It never repeats
+  the customer's values, so they cannot end up in a log through an error message. (The
+  automatic `/docs` page still shows FastAPI's standard error format.)
 - Extra fields such as `gender` and `TotalCharges` are ignored, so the Spring Boot backend can
   keep sending them without errors.
 
@@ -246,6 +269,32 @@ from there (nothing is hard-coded) and shows them on `/health`. The returned pro
 rounded to 3 decimal places, the precision the dashboard shows (e.g. 53.0%), and the band is
 decided from that rounded value, so the band always matches the number the agent sees.
 
+**Reasons.** Each score comes with up to three short reasons, strongest first:
+
+```json
+{"churn_probability": 0.58, "risk_band": "HIGH",
+ "reasons": ["Newer customer than average: 0 months", "Month-to-month contract", "Pays by electronic check"]}
+```
+
+Logistic regression adds up `coefficient × input` for every input (plus a fixed starting value)
+and turns that sum, the *log-odds*, into a probability. So the sum can be split into parts, and
+each part shows what one thing added. `factors.py` groups the inputs into six factors: tenure,
+contract, payment method, paperless billing, household (`SeniorCitizen`, `Partner`, `Dependents`)
+and services (`MonthlyCharges` and all phone, internet and add-on columns).
+
+A factor's effect is this customer's part minus the average part over the training customers. For
+example, a month-to-month contract gives 0.57 and the average customer gets 0.11 from the contract,
+so the effect is +0.46. Only effects of 0.1 or more are shown, so a customer can have no reasons.
+
+How to read them:
+
+- A reason compares the customer with the average customer. A LOW customer can still have one,
+  when other factors pull the score down more.
+- "Newer customer than average" means clearly newer than the average of 32 months. With this
+  model it can appear up to 29 months.
+- A reason says what raised the score. It does not prove why the customer would leave, or that
+  changing it would make them stay.
+
 ---
 
 ## 12. Limitations & assumptions
@@ -265,6 +314,8 @@ decided from that rounded value, so the band always matches the number the agent
 - **Interpretation caveat.** Coefficients are conditional effects, not standalone
   correlations, and overlapping service/charge features are not interpreted individually
   (see §9).
+- **Reasons only explain the model.** They show what raised the score, not what the customer is
+  thinking, and they leave out what lowered it.
 
 ---
 
@@ -281,4 +332,6 @@ decided from that rounded value, so the band always matches the number the agent
 | **Risk band** | LOW / MEDIUM / HIGH label derived from the churn probability (§11) |
 | **predict_proba** | returns a probability (0–1) rather than a hard 0/1 decision |
 | **Coefficient** | in logistic regression, a feature's learned weight; sign = direction, magnitude = strength |
+| **Log-odds** | the sum logistic regression works with before turning it into a probability; above 0 means more than 50% |
+| **Factor** | one or more related columns whose parts of the log-odds are added up to give a reason (§11) |
 | **joblib** | scikit-learn's serialization format for saving/loading trained model objects |

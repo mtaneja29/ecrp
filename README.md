@@ -36,6 +36,7 @@ independently.
 ├── ml-service/          Python: model training + FastAPI serving
 │   ├── train.py             trains and selects the model
 │   ├── app.py               FastAPI service (/predict, /predict-batch, /health)
+│   ├── factors.py           groups the model's inputs into the reasons agents see
 │   ├── churn_model.joblib   trained pipeline
 │   ├── model_meta.json      model version + metrics
 │   ├── requirements.txt
@@ -71,7 +72,8 @@ The backend creates the tables itself when it first starts.
 
 **Updating from an earlier version?** Keep your database and your `application.properties`; the
 backend updates the tables and keeps your data. Only add the three `ecrp.*-password` lines from the
-template to your `application.properties`, or nobody can log in.
+template to your `application.properties`, or nobody can log in. Then restart both services and
+click *Re-run predictions* once, so that every customer gets the reasons for their score.
 
 ### 2. Configure the backend
 
@@ -154,8 +156,10 @@ GitHub Actions runs everything on every pull request and every push to `main`.
   is down.
 - Dashboard: risk summary cards, risk-band filter tabs, server-side pagination, per-customer
   action status.
-- Per-customer review page: full profile, churn probability, the reasons the customer was
-  flagged, and an unflag action.
+- Per-customer review page: full profile, churn probability, the model's own reasons for the
+  score, and an unflag action.
+- Revenue at risk per risk band, and a history of who unflagged a customer and when (API only
+  for now).
 - Graceful degradation and input validation on both services.
 
 ## API documentation

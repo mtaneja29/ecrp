@@ -1,8 +1,9 @@
 package io.github.mtaneja29.ecrp.service;
 
 import java.net.http.HttpClient;
+import java.sql.Timestamp;
 import java.time.Duration;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,11 +33,12 @@ public class ScanServiceImpl implements ScanService {
 
     private static final Logger log = LoggerFactory.getLogger(ScanServiceImpl.class);
 
-    // customers scored and saved at a time, so a huge table never has to fit in memory
+    // customers scored and saved at a time, so a huge table never has to fit in memory.
+    // The ML service refuses bigger batches (MAX_BATCH in app.py): change both together
     private static final int CHUNK_SIZE = 20_000;
 
     // matches the ML service's JSON exactly
-    private record Prediction(double churn_probability, RiskBand risk_band) {}
+    private record Prediction(double churn_probability, RiskBand risk_band, List<String> reasons) {}
 
     private final CustomerRepository customerRepository;
     private final ScoreDao scoreDao;
@@ -86,7 +88,7 @@ public class ScanServiceImpl implements ScanService {
     // scores in chunks so memory stays flat at 3M+ rows. Each finished chunk is saved, so if
     // the ML service dies mid-scan nothing is lost and a re-scan simply reruns.
     private int scoreEveryone() {
-        LocalDateTime now = LocalDateTime.now();
+        Instant now = Instant.now();
         int scored = 0;
         long lastId = 0;
         while (true) {
@@ -101,7 +103,7 @@ public class ScanServiceImpl implements ScanService {
         return scored;
     }
 
-    private int scoreChunk(List<Customer> chunk, LocalDateTime assessedAt) {
+    private int scoreChunk(List<Customer> chunk, Instant assessedAt) {
         List<Map<String, Object>> payload = chunk.stream()
                 .map(this::toFeatures)
                 .toList();
@@ -112,8 +114,9 @@ public class ScanServiceImpl implements ScanService {
                     + (predictions == null ? 0 : predictions.size())
                     + " predictions for " + chunk.size() + " customers.");
         }
-        if (predictions.stream().anyMatch(prediction -> prediction == null || prediction.risk_band() == null)) {
-            throw new MlServiceException("the ML service sent a prediction without a risk band.");
+        if (predictions.stream().anyMatch(prediction -> prediction == null
+                || prediction.risk_band() == null || prediction.reasons() == null)) {
+            throw new MlServiceException("the ML service sent a prediction without a risk band or reasons.");
         }
 
         // same order in = same order out, so index i pairs customer with prediction
@@ -123,7 +126,8 @@ public class ScanServiceImpl implements ScanService {
                     chunk.get(i).getId(),
                     predictions.get(i).churn_probability(),
                     predictions.get(i).risk_band().name(), // plain SQL needs the text, not the enum
-                    assessedAt});
+                    String.join("\n", predictions.get(i).reasons()),
+                    Timestamp.from(assessedAt)});
         }
 
         scoreDao.saveScores(scores);
@@ -144,7 +148,7 @@ public class ScanServiceImpl implements ScanService {
             throw new MlServiceUnreachableException(exc);
         }
         catch (RestClientResponseException exc) {
-            // exc is left out on purpose: its text quotes the answer, which can repeat customer data
+            // exc is left out on purpose: its text quotes the whole answer, and customer data must never reach the log
             throw new MlServiceException("the ML service rejected the request (HTTP "
                     + exc.getStatusCode().value() + ").");
         }

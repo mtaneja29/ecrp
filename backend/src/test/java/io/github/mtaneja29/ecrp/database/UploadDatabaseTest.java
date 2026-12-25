@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -32,13 +33,16 @@ class UploadDatabaseTest extends DatabaseTest {
 
     @Test
     void goodFileReplacesTheOldCustomersAndScores() {
-        addPrediction(addCustomer("OLD"), 0.1, "PENDING");
+        long old = addCustomer("OLD");
+        addPrediction(old, 0.1, "PENDING");
+        dashboardService.unflag(old);
 
         uploadService.load(file(HEADER + row("NEW1", "0", "") + row("NEW2", "5", "149.25")));
 
         assertThat(jdbc.queryForList("SELECT external_id FROM customer ORDER BY id", String.class))
                 .containsExactly("NEW1", "NEW2");
         assertThat(count("prediction_result")).isZero();
+        assertThat(count("action_history")).isZero();
     }
 
     @Test
@@ -74,6 +78,7 @@ class UploadDatabaseTest extends DatabaseTest {
     }
 
     @Test
+    @Timeout(20) // MySQL itself would give up only after 50 seconds
     void unflagDuringALongUploadSaysBusyInsteadOfHanging() {
         long asha = addCustomer("ASHA");
         addPrediction(asha, 0.1, "PENDING");
@@ -85,5 +90,25 @@ class UploadDatabaseTest extends DatabaseTest {
             assertThatThrownBy(CompletableFuture.runAsync(() -> dashboardService.unflag(asha))::join)
                     .hasCauseInstanceOf(DataBusyException.class);
         });
+    }
+
+    @Test
+    void unflagThatFailsHalfWayChangesNothing() {
+        long asha = addCustomer("ASHA");
+        long ravi = addCustomer("RAVI");
+        addPrediction(ravi, 0.1, "PENDING");
+
+        transactionTemplate.executeWithoutResult(status -> {
+            // RAVI's status can still change, but this delete also locks the place in action_history
+            // where RAVI's new row has to go
+            jdbc.update("DELETE FROM customer WHERE id = ?", asha);
+
+            assertThatThrownBy(CompletableFuture.runAsync(() -> dashboardService.unflag(ravi))::join)
+                    .hasCauseInstanceOf(DataBusyException.class);
+        });
+
+        assertThat(jdbc.queryForList("SELECT action_status FROM prediction_result", String.class))
+                .containsExactly("PENDING");
+        assertThat(count("action_history")).isZero();
     }
 }

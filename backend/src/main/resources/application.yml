@@ -6,6 +6,12 @@ spring:
   jpa:
     # by default JPA remembers every customer until the web request ends, so a big scan runs out of memory
     open-in-view: false
+    properties:
+      hibernate:
+        type:
+          # DATETIME columns hold the server's local time. Without this, JPA would read an Instant as UTC
+          # and every saved time would shift by hours.
+          preferred_instant_jdbc_type: TIMESTAMP
   servlet:
     multipart:
       # read an upload only once its controller is known, so ApiExceptionHandler can answer a too large
