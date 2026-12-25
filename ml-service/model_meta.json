@@ -26,6 +26,14 @@
     },
     "high_band_share_of_churners": 0.4866
   },
+  "average_parts": {
+    "tenure": 0.0,
+    "contract": 0.1051,
+    "payment": -0.0458,
+    "billing": -0.1208,
+    "household": -0.2711,
+    "services": -0.9866
+  },
   "numeric_features": [
     "tenure",
     "MonthlyCharges",

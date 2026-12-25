@@ -6,7 +6,10 @@ import static io.github.mtaneja29.ecrp.TestCsv.row;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.within;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -117,6 +120,41 @@ class ScanDatabaseTest extends DatabaseTest {
     }
 
     @Test
+    void reasonsAreSavedAndReplacedByARescan() {
+        long asha = addCustomer("ASHA");
+        scanService.scanAll();
+        assertThat(dashboardService.getReview(asha).reasons())
+                .containsExactly("Month-to-month contract", "Paperless billing");
+
+        mlService.reasons = "[\"Pays by electronic check\"]";
+        scanService.scanAll();
+
+        assertThat(dashboardService.getReview(asha).reasons()).containsExactly("Pays by electronic check");
+    }
+
+    @Test
+    void answerWithoutReasonsIsRefused() {
+        long asha = addCustomer("ASHA");
+        addPrediction(asha, 0.1, "PENDING");
+        mlService.reasons = "null";
+
+        assertThatThrownBy(scanService::scanAll).isInstanceOf(MlServiceException.class);
+
+        assertPrediction(asha, "0.1000", "LOW", "PENDING");
+    }
+
+    @Test
+    void scanTimeIsTheSameMomentWhenReadBack() {
+        long asha = addCustomer("ASHA");
+
+        scanService.scanAll();
+
+        // plain SQL wrote it and JPA reads it; if one of them used UTC, it would be hours off
+        assertThat(dashboardService.getReview(asha).prediction().assessedAt())
+                .isCloseTo(Instant.now(), within(1, ChronoUnit.MINUTES));
+    }
+
+    @Test
     void customerDataInARefusalFromTheMlServiceIsNotPassedOn() {
         long asha = addCustomer("ASHA");
         addPrediction(asha, 0.1, "PENDING");
@@ -155,11 +193,13 @@ class ScanDatabaseTest extends DatabaseTest {
     void clearRemovesEverythingAndNeverReusesIds() {
         long asha = addCustomer("ASHA");
         addPrediction(asha, 0.1, "PENDING");
+        dashboardService.unflag(asha);
 
         dashboardService.clearAll();
 
         assertThat(count("customer")).isZero();
         assertThat(count("prediction_result")).isZero();
+        assertThat(count("action_history")).isZero();
         assertThat(addCustomer("NEW")).isGreaterThan(asha);
 
         dashboardService.clearAll(); // the lock was given back, so a second clear works

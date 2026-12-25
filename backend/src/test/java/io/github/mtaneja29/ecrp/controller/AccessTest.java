@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -66,6 +67,7 @@ class AccessTest {
             POST /dashboard/clear                  | ADMIN
             GET /upload                            | ADMIN
             POST /upload                           | ADMIN
+            GET /api/me                            | ADMIN AGENT DEMO
             GET /api/customers                     | ADMIN AGENT DEMO
             GET /api/customers/{id}                | ADMIN AGENT DEMO
             POST /api/customers/{id}/unflag        | ADMIN AGENT DEMO
@@ -94,14 +96,14 @@ class AccessTest {
 
     @BeforeEach
     void everyActionWorks() {
-        BandCount none = new BandCount(0, 0);
+        BandCount none = new BandCount(0, 0, BigDecimal.ZERO);
         when(dashboardService.getDashboard(any(), anyInt())).thenReturn(new DashboardView(
                 new DashboardCounts(0, none, none, none, none), BandFilter.HIGH, 0, 0, List.of()));
         PredictionResult prediction = new PredictionResult();
         prediction.setChurnProbability(0.9);
         prediction.setRiskBand(RiskBand.HIGH);
         when(dashboardService.getReview(7L)).thenReturn(new CustomerReview(
-                CustomerDetails.from(new Customer()), PredictionDetails.from(prediction), List.of()));
+                CustomerDetails.from(new Customer()), PredictionDetails.from(prediction), List.of(), List.of()));
         when(uploadService.load(any())).thenReturn(new UploadReceipt(1, 1, 0, List.of()));
     }
 
@@ -167,7 +169,7 @@ class AccessTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/dashboard/clear", "/api/scan", "/logout"})
+    @ValueSource(strings = {"/dashboard/clear", "/api/scan", "/logout", "/api/login", "/api/logout"})
     void requestWithoutACsrfTokenIsRefused(String url) throws Exception {
         mockMvc.perform(post(url).with(user("admin").roles("ADMIN"))).andExpect(status().isForbidden());
     }

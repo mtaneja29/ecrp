@@ -1,5 +1,13 @@
 package io.github.mtaneja29.ecrp.dto;
 
-/** How many customers are in a risk band, and how many of them no agent has dealt with yet. */
-public record BandCount(long total, long pending) {
+import java.math.BigDecimal;
+
+/**
+ * The numbers of one risk band.
+ *
+ * @param total         customers in the band
+ * @param pending       how many of them no agent has dealt with yet
+ * @param revenueAtRisk what the pending customers pay per month, each multiplied by their churn probability
+ */
+public record BandCount(long total, long pending, BigDecimal revenueAtRisk) {
 }

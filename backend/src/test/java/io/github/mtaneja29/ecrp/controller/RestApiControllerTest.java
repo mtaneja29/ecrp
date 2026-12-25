@@ -65,13 +65,22 @@ class RestApiControllerTest {
     }
 
     @Test
-    void uploadStillReturnsItsReceiptWhenScoringFails() throws Exception {
+    void uploadReturnsItsReceiptAndWhyScoringFailed() throws Exception {
         when(uploadService.load(any())).thenReturn(new UploadReceipt(1, 1, 0, List.of()));
-        when(scanService.scanAll()).thenThrow(new IllegalArgumentException("invalid ML service address"));
+        when(scanService.scanAll()).thenReturn(1)
+                .thenThrow(new MlServiceException("the ML service rejected the request"))
+                .thenThrow(new IllegalStateException("secret table name"));
 
+        uploadAndExpectScoringError(null);
+        uploadAndExpectScoringError("the ML service rejected the request");
+        uploadAndExpectScoringError("unexpected error");
+    }
+
+    private void uploadAndExpectScoringError(String scoringError) throws Exception {
         mockMvc.perform(multipart("/api/upload").file(TestCsv.file("any")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.rowsLoaded").value(1));
+                .andExpect(jsonPath("$.receipt.rowsLoaded").value(1))
+                .andExpect(jsonPath("$.scoringError").value(scoringError));
     }
 
     @Test
@@ -128,7 +137,7 @@ class RestApiControllerTest {
         prediction.setRiskBand(RiskBand.HIGH);
         prediction.setActionStatus(ActionStatus.PENDING);
         when(dashboardService.getReview(7L)).thenReturn(new CustomerReview(
-                CustomerDetails.from(new Customer()), PredictionDetails.from(prediction), List.of()));
+                CustomerDetails.from(new Customer()), PredictionDetails.from(prediction), List.of(), List.of()));
 
         // is(...) on purpose: a plain value(0.865) would also accept the text "0.865"
         mockMvc.perform(get("/api/customers/7"))

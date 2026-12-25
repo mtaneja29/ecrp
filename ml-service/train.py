@@ -10,6 +10,8 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+from factors import factor_parts
+
 # gender is dropped because it adds no signal and should not drive a business decision.
 # TotalCharges is dropped because it is roughly tenure * MonthlyCharges (and blank for
 # brand-new customers), so it repeats information the model already has.
@@ -82,6 +84,11 @@ print(f"Share of test churners in HIGH: {high_share:.4f}")
 final_model = build_pipeline().fit(X, y)
 joblib.dump(final_model, BASE_DIR / "churn_model.joblib")
 
+# What an average customer gets from each factor, in log-odds. app.py compares every
+# customer with this to find the reasons.
+average_parts = {factor: round(float(part), 4)
+                 for factor, part in factor_parts(final_model, X).mean().items()}
+
 meta = {
     "model_version": MODEL_VERSION,
     "algorithm": "logistic_regression",
@@ -94,6 +101,7 @@ meta = {
         "bands": bands,
         "high_band_share_of_churners": round(float(high_share), 4),
     },
+    "average_parts": average_parts,
     "numeric_features": NUMERIC,
     "categorical_features": CATEGORICAL,
 }

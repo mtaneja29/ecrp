@@ -1,6 +1,6 @@
 package io.github.mtaneja29.ecrp.dto;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import io.github.mtaneja29.ecrp.entity.ActionStatus;
 import io.github.mtaneja29.ecrp.entity.PredictionResult;
@@ -10,7 +10,7 @@ import io.github.mtaneja29.ecrp.entity.RiskBand;
 public record PredictionDetails(
         Double churnProbability,
         RiskBand riskBand,
-        LocalDateTime assessedAt,
+        Instant assessedAt,
         ActionStatus actionStatus) {
 
     public static PredictionDetails from(PredictionResult prediction) {

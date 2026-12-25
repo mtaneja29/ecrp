@@ -1,6 +1,6 @@
 package io.github.mtaneja29.ecrp.entity;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -28,10 +28,13 @@ public class PredictionResult {
     @Enumerated(EnumType.STRING)
     private RiskBand riskBand;
 
-    private LocalDateTime assessedAt;
+    private Instant assessedAt;
 
     @Enumerated(EnumType.STRING)
     private ActionStatus actionStatus;
+
+    // one reason per line; null if the score is older than this column
+    private String reasons;
 
     public PredictionResult() {
     }
@@ -68,11 +71,11 @@ public class PredictionResult {
         this.riskBand = riskBand;
     }
 
-    public LocalDateTime getAssessedAt() {
+    public Instant getAssessedAt() {
         return assessedAt;
     }
 
-    public void setAssessedAt(LocalDateTime assessedAt) {
+    public void setAssessedAt(Instant assessedAt) {
         this.assessedAt = assessedAt;
     }
 
@@ -82,5 +85,13 @@ public class PredictionResult {
 
     public void setActionStatus(ActionStatus actionStatus) {
         this.actionStatus = actionStatus;
+    }
+
+    public String getReasons() {
+        return reasons;
+    }
+
+    public void setReasons(String reasons) {
+        this.reasons = reasons;
     }
 }

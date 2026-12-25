@@ -3,7 +3,7 @@ package io.github.mtaneja29.ecrp.service;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
-/** Who is logged in, for the log messages. */
+/** Who is logged in, for the log messages and the action history. */
 final class CurrentUser {
 
     private CurrentUser() {

@@ -2,6 +2,8 @@ package io.github.mtaneja29.ecrp.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.CookieManager;
+import java.net.HttpCookie;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -99,6 +101,41 @@ class RealServerTest {
                 .noneMatch(cookie -> cookie.startsWith("JSESSIONID"));
     }
 
+    // the way a site in the browser uses the API; the CookieManager keeps the cookies as a browser does
+    @Test
+    void siteLogsInAndOutThroughTheApi() throws Exception {
+        CookieManager cookies = new CookieManager();
+        HttpClient browser = HttpClient.newBuilder().cookieHandler(cookies).build();
+
+        // the first refused request already brings the token for the login
+        assertThat(send(browser, request("/api/me")).statusCode()).isEqualTo(401);
+        String tokenBeforeLogin = token(cookies);
+
+        HttpResponse<String> wrongPassword = send(browser, apiLogin("demo", "wrong", cookies));
+        assertThat(wrongPassword.statusCode()).isEqualTo(401);
+        assertThat(wrongPassword.body()).contains("\"detail\":\"Wrong username or password.\"");
+        assertThat(cookie(cookies, "JSESSIONID")).isNull();
+
+        HttpResponse<String> login = send(browser, apiLogin("demo", "test", cookies));
+        assertThat(login.statusCode()).isEqualTo(204);
+        assertThat(token(cookies)).isNotEqualTo(tokenBeforeLogin);
+        assertThat(send(browser, request("/api/me")).body()).isEqualTo("{\"username\":\"demo\",\"role\":\"DEMO\"}");
+        assertThat(send(browser, apiPost("/api/customers/7/unflag", cookies)).statusCode()).isEqualTo(204);
+
+        // logging in again, as another user, must not keep the old session id
+        String oldSession = cookie(cookies, "JSESSIONID").getValue();
+        assertThat(send(browser, apiLogin("admin", "test", cookies)).statusCode()).isEqualTo(204);
+        assertThat(cookie(cookies, "JSESSIONID").getValue()).isNotEqualTo(oldSession);
+        assertThat(send(browser, request("/api/me")).body()).contains("ADMIN");
+
+        assertThat(send(browser, apiPost("/api/logout", cookies)).statusCode()).isEqualTo(204);
+        // the logout deletes the token too; the next request brings a new one
+        assertThat(cookie(cookies, "XSRF-TOKEN")).isNull();
+        assertThat(send(browser, request("/api/me")).statusCode()).isEqualTo(401);
+        // logging out twice is harmless
+        assertThat(send(browser, apiPost("/api/logout", cookies)).statusCode()).isEqualTo(204);
+    }
+
     @Test
     void uploadPageAndSwaggerGetTheirSettings() throws Exception {
         String admin = login("admin");
@@ -130,6 +167,28 @@ class RealServerTest {
                 .POST(BodyPublishers.ofString(body));
     }
 
+    private HttpRequest.Builder apiLogin(String username, String password, CookieManager cookies) {
+        return apiPost("/api/login", cookies)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(BodyPublishers.ofString("username=" + username + "&password=" + password));
+    }
+
+    private HttpRequest.Builder apiPost(String path, CookieManager cookies) {
+        return request(path).header("X-XSRF-TOKEN", token(cookies)).POST(BodyPublishers.noBody());
+    }
+
+    // the token as JavaScript sees it: an HttpOnly cookie would be hidden from it
+    private String token(CookieManager cookies) {
+        HttpCookie token = cookie(cookies, "XSRF-TOKEN");
+        assertThat(token.isHttpOnly()).isFalse();
+        return token.getValue();
+    }
+
+    private HttpCookie cookie(CookieManager cookies, String name) {
+        return cookies.getCookieStore().getCookies().stream()
+                .filter(cookie -> cookie.getName().equals(name)).findFirst().orElse(null);
+    }
+
     // returns the session cookie
     private String login(String username) throws Exception {
         HttpResponse<String> response = send(withToken(request("/login"), "")
@@ -149,6 +208,10 @@ class RealServerTest {
     }
 
     private HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
-        return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
+        return send(HttpClient.newHttpClient(), request);
+    }
+
+    private HttpResponse<String> send(HttpClient client, HttpRequest.Builder request) throws Exception {
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 }

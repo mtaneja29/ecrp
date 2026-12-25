@@ -22,7 +22,7 @@ abstract class DatabaseTest {
 
     @BeforeEach
     void emptyTables() {
-        jdbc.update("DELETE FROM customer"); // predictions go with them (ON DELETE CASCADE)
+        jdbc.update("DELETE FROM customer"); // predictions and history go with them (ON DELETE CASCADE)
     }
 
     protected long addCustomer(String externalId) {
