@@ -15,20 +15,21 @@ Two services around one database:
 
 ```mermaid
 flowchart LR
-    Browser[Browser / agent] -->|HTML pages| Spring
-    Spring[Spring Boot :8080<br/>controllers, services, MySQL] -->|POST /predict-batch JSON| ML
+    Browser[React website<br/>in the browser] -->|REST /api| Spring
+    Spring[Spring Boot :8080<br/>API, services, MySQL] -->|POST /predict-batch JSON| ML
     ML[FastAPI :8000<br/>scikit-learn model] --> Spring
     External[External systems] -->|REST /api + Swagger| Spring
 ```
 
-- **Spring Boot (`backend/`, :8080)** — owns customer data, the scoring workflow, and the
-  Thymeleaf UI. Also exposes a JSON REST API (`/api`) documented with Swagger.
+- **Website (`frontend/`)** — React and TypeScript. It is built into plain files that Spring Boot
+  serves, so the website and the API share one address and one login.
+- **Spring Boot (`backend/`, :8080)** — owns customer data, the scoring workflow and the logins.
+  Everything goes through a JSON REST API (`/api`) documented with Swagger.
 - **FastAPI ML service (`ml-service/`, :8000)** — serves the scikit-learn churn model over
   HTTP with request validation and batch scoring.
 - **MySQL** — stores uploaded customers and their prediction results.
 
-The two talk over HTTP/JSON, so either side can be developed, retrained, or deployed
-independently.
+The parts talk over HTTP/JSON, so each can be developed, retrained, or replaced independently.
 
 ## Repository layout
 
@@ -42,23 +43,28 @@ independently.
 │   ├── requirements.txt
 │   └── *.csv                training data + demo upload file
 ├── backend/             Spring Boot application (Java 21, Maven wrapper)
+├── frontend/            website (React, TypeScript, Vite)
 ├── database/            MySQL user + database setup script
 ├── docs/
+│   ├── API.md           REST API reference
 │   └── MODEL.md         detailed model documentation
 └── README.md
 ```
 
 ## Tech stack
 
-Java 21 · Spring Boot 4 · Spring Security · Spring Data JPA · Thymeleaf · MySQL · Flyway ·
-springdoc-openapi (Swagger) · Python 3.12 · FastAPI · scikit-learn · pandas.
+Java 21 · Spring Boot 4 · Spring Security · Spring Data JPA · MySQL · Flyway ·
+springdoc-openapi (Swagger) · React · TypeScript · Vite · Python 3.12 · FastAPI · scikit-learn · pandas.
 
 ## Getting started
+
+Run the commands of each step from the main folder of the repo, in a new terminal.
 
 ### Prerequisites
 
 - Java 21 (e.g. Eclipse Temurin). Maven is not needed; the repo includes the Maven wrapper.
 - Python 3.12+
+- Node.js 24 (it builds the website)
 - MySQL Server 8 (MySQL Workbench is handy for step 1)
 
 ### 1. Create the database
@@ -72,8 +78,9 @@ The backend creates the tables itself when it first starts.
 
 **Updating from an earlier version?** Keep your database and your `application.properties`; the
 backend updates the tables and keeps your data. Only add the three `ecrp.*-password` lines from the
-template to your `application.properties`, or nobody can log in. Then restart both services and
-click *Re-run predictions* once, so that every customer gets the reasons for their score.
+template to your `application.properties`, or nobody can log in. Build the website (step 4) and run
+`./mvnw clean` once, which removes the old pages. Then restart both services and click *Re-run
+predictions* once, so that every customer gets the reasons for their score.
 
 ### 2. Configure the backend
 
@@ -85,6 +92,8 @@ cp backend/src/main/resources/application.properties.example backend/src/main/re
 
 In the same file, choose passwords for the three logins (plain letters and digits). If you leave
 one blank, that account doesn't exist. To change a password later, edit it here and restart.
+The login page gives the demo password to every visitor, so it must differ from the other two; leave
+it blank if you upload real customer data.
 
 | Username | Can do |
 |---|---|
@@ -105,7 +114,18 @@ uvicorn app:app --port 8000
 The trained model (`churn_model.joblib`) is committed, so no training is needed. To retrain
 it, run `python train.py`. Check it is up at http://127.0.0.1:8000/health.
 
-### 4. Start the backend (port 8080)
+### 4. Build the website
+
+```bash
+cd frontend
+npm install
+npm run build
+```
+
+This puts the finished files into the backend. After a change to the website, repeat it and restart the
+backend.
+
+### 5. Start the backend (port 8080)
 
 ```bash
 cd backend
@@ -114,12 +134,17 @@ cd backend
 
 Or open the `backend` folder in IntelliJ IDEA and run `EcrpApplication`.
 
-### 5. Try it
+### 6. Try it
 
-Open http://localhost:8080/ and log in as `admin`. With an empty database you land on the upload
-page. Upload `ml-service/dummy-customers.csv` (38 valid rows + 2 intentionally invalid, to show
-upload validation) and the dashboard fills with scored customers. Log in as `agent` or `demo` to
-see what the other roles can do.
+Open http://localhost:8080/, log in as `admin` and go to *Upload*. Upload
+`ml-service/dummy-customers.csv` (38 valid rows + 2 intentionally invalid, to show upload
+validation) and the Customers page fills with scored customers. Log in as `agent`, or click *Try the
+demo*, to see what the other roles can do.
+
+### Working on the website
+
+With the backend running, `npm run dev` in `frontend/` starts a second copy of the website at
+http://localhost:5173 that shows every change to the code at once. It passes API calls on to port 8080.
 
 ### Troubleshooting
 
@@ -128,14 +153,16 @@ see what the other roles can do.
 | `release version 21 not supported` | The build is using an older JDK; point it at Java 21. |
 | `Access denied for user 'churnpredictor'` | The password in `application.properties` doesn't match step 1. |
 | `Communications link failure` | MySQL isn't running. |
+| http://localhost:8080/ shows "Not Found" or the old pages | The website isn't built yet; do step 4 and restart the backend. |
 | The login page refuses the right password | The account's password in `application.properties` is missing or blank, or the backend wasn't restarted after a change. |
 | Scan fails with "the ML service is unreachable" | The ML service from step 3 isn't running. |
 
 ### Running the tests
 
 ```bash
-cd ml-service && pip install -r requirements-dev.txt && pytest
-cd backend && ./mvnw verify
+(cd ml-service && pip install -r requirements-dev.txt && pytest)
+(cd backend && ./mvnw verify)
+(cd frontend && npm install && npm test)
 ```
 
 The backend tests that need a real MySQL are skipped by default. To run them too, start a
@@ -146,21 +173,32 @@ GitHub Actions runs everything on every pull request and every push to `main`.
 
 ## Features
 
-- Login with three roles (admin, agent, demo) for the pages and the API. The log shows who
+- Login with three roles (admin, agent, demo) for the website and the API. The log shows who
   uploaded, scanned, cleared or unflagged.
-- CSV upload with row-level validation and a load receipt (received / loaded / skipped with
+- Customers page: a chart of the monthly revenue at risk for every percent of churn risk, tabs for
+  the risk bands, a search by customer ID, and pages of 20 customers, highest risk first.
+- Customer page: churn risk, the model's own reasons for it, full profile, and the history of who
+  unflagged the customer and when. An unflag can be undone.
+- CSV upload with row-level validation and a receipt (received / loaded / skipped with
   reasons). A new upload replaces the current dataset, all or nothing: a file that can't be
   used changes nothing.
 - Automatic churn scoring after upload via batch calls to the ML service.
 - Re-running predictions keeps agents' decisions, and keeps the old scores if the ML service
   is down.
-- Dashboard: risk summary cards, risk-band filter tabs, server-side pagination, per-customer
-  action status.
-- Per-customer review page: full profile, churn probability, the model's own reasons for the
-  score, and an unflag action.
-- Revenue at risk per risk band, and a history of who unflagged a customer and when (API only
-  for now).
-- Graceful degradation and input validation on both services.
+- Light and dark mode, a phone layout, and full keyboard support.
+
+### Design notes
+
+- **One question first.** The Customers page opens with one sentence and one chart that say where the
+  money is at risk, and the list to work on is right below.
+- **Orange means churn risk, and nothing else.** Buttons and links are black, white or grey, so
+  the colour always carries the same information. Colour is never the only sign: each band also has
+  a name and a small icon.
+- **The address holds the state.** Tab, search and page are in the URL, so Back, reload and a shared
+  link all show the same list.
+- **Undo instead of "are you sure?".** Unflagging happens at once and offers an undo. Deleting all data
+  can't be undone, so that does ask first.
+- **Few dependencies.** React and React Router; the chart, the styles and the messages are written by hand.
 
 ## API documentation
 

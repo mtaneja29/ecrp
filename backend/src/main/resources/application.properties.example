@@ -11,6 +11,8 @@ spring.datasource.password=CHANGE_ME
 # Use plain letters and digits, at most 72.
 ecrp.admin-password=
 ecrp.agent-password=
+# The demo password is public on purpose: the login page's "Try the demo" button gets it from /api/demo.
+# So never use a password here that you use anywhere else.
 ecrp.demo-password=
 
 # Flyway creates and updates the tables (db/migration), Hibernate must not touch them

@@ -19,8 +19,6 @@ The core missing half of the product: acting on the predictions, not just surfac
 - **Human-in-the-loop approval** — the drafted message is stored as pending; an agent
   reviews, edits, approves, or rejects it before anything is sent. No message goes out
   without human sign-off.
-- **Activate the "Take Action via LLM" button** — currently a disabled placeholder on the
-  customer review page; this becomes the entry point to the flow above.
 - **Retention offers & campaigns** — `RetentionOffer` and `Campaign` entities with CRUD, so
   actions are tracked and grouped rather than one-off.
 

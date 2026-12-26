@@ -28,12 +28,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import io.github.mtaneja29.ecrp.config.ApiSecurityErrors;
 import io.github.mtaneja29.ecrp.config.SecurityConfig;
+import io.github.mtaneja29.ecrp.config.WebsiteFilesConfig;
 import io.github.mtaneja29.ecrp.service.DashboardService;
 import io.github.mtaneja29.ecrp.service.ScanService;
 import io.github.mtaneja29.ecrp.service.UploadService;
 
 /**
- * What only shows up on a real server: MockMvc skips Tomcat and never opens error.html.
+ * What only shows up on a real server: MockMvc skips Tomcat, forwards and error answers.
  * Runs without a database.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
@@ -42,8 +43,8 @@ import io.github.mtaneja29.ecrp.service.UploadService;
 class RealServerTest {
 
     @EnableAutoConfiguration(exclude = DataSourceAutoConfiguration.class)
-    @Import({SecurityConfig.class, ApiSecurityErrors.class, RestApiController.class, UploadController.class,
-            ApiExceptionHandler.class})
+    @Import({SecurityConfig.class, ApiSecurityErrors.class, RestApiController.class, PageController.class,
+            ApiExceptionHandler.class, WebsiteFilesConfig.class})
     static class WebOnly {
 
         @Bean
@@ -74,31 +75,62 @@ class RealServerTest {
         assertThat(response.body()).contains("\"detail\":\"Maximum upload size exceeded\"");
     }
 
-    @Test
-    void tooLargeUploadOnThePageIs413() throws Exception {
-        // the page sends its token inside the form, so Tomcat refuses the file before any controller runs
-        HttpResponse<String> response = send(tooLargeUpload("/upload").header("Accept", "text/html")
-                .header("Cookie", login("admin")));
-
-        assertThat(response.statusCode()).isEqualTo(413);
-        assertThat(response.body()).contains("Something went wrong");
-    }
-
-    @Test
-    void forbiddenPageSaysSoInsideTheUsualLayout() throws Exception {
-        HttpResponse<String> response = send(request("/upload").header("Accept", "text/html")
-                .header("Cookie", login("demo")));
-
-        assertThat(response.statusCode()).isEqualTo(403);
-        assertThat(response.body()).contains("Not allowed", "Log out");
-    }
-
     // otherwise anyone could fill the server's memory with sessions, without having an account
     @ParameterizedTest
-    @ValueSource(strings = {"/dashboard", "/api/customers"})
-    void refusedVisitorGetsNoSession(String url) throws Exception {
+    @ValueSource(strings = {"/", "/login", "/swagger-ui/index.html", "/api/customers"})
+    void visitorWithoutLoginGetsNoSession(String url) throws Exception {
         assertThat(send(request(url)).headers().allValues("Set-Cookie"))
                 .noneMatch(cookie -> cookie.startsWith("JSESSIONID"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "/index.html", "/login", "/upload", "/customers/7", "/no-such-page"})
+    void everyPageAddressGetsTheWebsite(String url) throws Exception {
+        HttpResponse<String> response = send(request(url));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("text/html");
+        assertThat(response.body()).contains("<title>Test page</title>"); // src/test/resources/static/index.html
+    }
+
+    @Test
+    void uptimeCheckWithoutContentWorks() throws Exception {
+        HttpResponse<String> response = send(request("/login").method("HEAD", BodyPublishers.noBody()));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void browsersKeepTheScriptsButAskForThePageEveryTime() throws Exception {
+        assertThat(cacheControl("/assets/test.js")).contains("max-age=31536000");
+        assertThat(cacheControl("/")).contains("no-store");
+        assertThat(cacheControl("/customers/7")).contains("no-store");
+    }
+
+    private String cacheControl(String url) throws Exception {
+        HttpResponse<String> response = send(request(url));
+        assertThat(response.statusCode()).isEqualTo(200);
+        return response.headers().firstValue("Cache-Control").orElseThrow();
+    }
+
+    @Test
+    void unknownApiAddressIsJsonAndNotThePage() throws Exception {
+        HttpResponse<String> withoutLogin = send(request("/api/no-such-thing"));
+        HttpResponse<String> withLogin = send(request("/api/no-such-thing").header("Cookie", login("demo")));
+
+        assertThat(withoutLogin.statusCode()).isEqualTo(401);
+        assertThat(withoutLogin.body()).contains("\"status\":401");
+        assertThat(withLogin.statusCode()).isEqualTo(404);
+        assertThat(withLogin.body()).contains("\"status\":404");
+    }
+
+    @Test
+    void refusedPostOutsideTheApiSaysWhy() throws Exception {
+        HttpResponse<String> response = send(withToken(request("/upload"), login("admin"))
+                .POST(BodyPublishers.noBody()));
+
+        assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(response.body()).contains("\"error\":\"Forbidden\"");
     }
 
     // the way a site in the browser uses the API; the CookieManager keeps the cookies as a browser does
@@ -121,6 +153,7 @@ class RealServerTest {
         assertThat(token(cookies)).isNotEqualTo(tokenBeforeLogin);
         assertThat(send(browser, request("/api/me")).body()).isEqualTo("{\"username\":\"demo\",\"role\":\"DEMO\"}");
         assertThat(send(browser, apiPost("/api/customers/7/unflag", cookies)).statusCode()).isEqualTo(204);
+        assertThat(send(browser, apiPost("/api/customers/7/undo-unflag", cookies)).statusCode()).isEqualTo(204);
 
         // logging in again, as another user, must not keep the old session id
         String oldSession = cookie(cookies, "JSESSIONID").getValue();
@@ -137,11 +170,11 @@ class RealServerTest {
     }
 
     @Test
-    void uploadPageAndSwaggerGetTheirSettings() throws Exception {
-        String admin = login("admin");
+    void swaggerWorksAfterALoginAndSendsTheToken() throws Exception {
+        String demo = login("demo");
 
-        assertThat(send(request("/upload").header("Cookie", admin)).body()).contains("data-max-bytes=\"1024\"");
-        assertThat(send(request("/swagger-ui/swagger-initializer.js").header("Cookie", admin)).body())
+        assertThat(send(request("/v3/api-docs").header("Cookie", demo)).body()).contains("/api/customers");
+        assertThat(send(request("/swagger-ui/swagger-initializer.js").header("Cookie", demo)).body())
                 .contains("X-XSRF-TOKEN");
     }
 
@@ -191,7 +224,7 @@ class RealServerTest {
 
     // returns the session cookie
     private String login(String username) throws Exception {
-        HttpResponse<String> response = send(withToken(request("/login"), "")
+        HttpResponse<String> response = send(withToken(request("/api/login"), "")
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(BodyPublishers.ofString("username=" + username + "&password=test")));
         return response.headers().allValues("Set-Cookie").stream()

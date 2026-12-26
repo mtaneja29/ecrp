@@ -93,6 +93,20 @@ class UploadDatabaseTest extends DatabaseTest {
     }
 
     @Test
+    @Timeout(20) // as above
+    void undoDuringALongUploadSaysBusyToo() {
+        long asha = addCustomer("ASHA");
+        addPrediction(asha, 0.1, "UNFLAGGED");
+
+        transactionTemplate.executeWithoutResult(status -> {
+            jdbc.update("DELETE FROM customer");
+
+            assertThatThrownBy(CompletableFuture.runAsync(() -> dashboardService.undoUnflag(asha))::join)
+                    .hasCauseInstanceOf(DataBusyException.class);
+        });
+    }
+
+    @Test
     void unflagThatFailsHalfWayChangesNothing() {
         long asha = addCustomer("ASHA");
         long ravi = addCustomer("RAVI");

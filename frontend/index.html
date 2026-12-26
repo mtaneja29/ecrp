@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ECRP</title>
+  <meta name="description" content="Engage Customer Retention Platform: find the customers who are likely to leave.">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <script>
+    // Runs before the page is drawn, so a dark page never flashes white. src/theme.ts changes it later.
+    (function () {
+      var theme = null
+      try { theme = localStorage.getItem('theme') } catch (e) { /* storage is switched off */ }
+      if (theme !== 'light' && theme !== 'dark') {
+        theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+      }
+      document.documentElement.dataset.theme = theme
+    })()
+  </script>
+</head>
+<body>
+  <div id="root"></div>
+  <noscript>This website needs JavaScript.</noscript>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

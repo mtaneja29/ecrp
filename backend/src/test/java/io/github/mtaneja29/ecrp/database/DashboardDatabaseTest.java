@@ -1,6 +1,7 @@
 package io.github.mtaneja29.ecrp.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
 import java.math.BigDecimal;
@@ -9,6 +10,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import io.github.mtaneja29.ecrp.dao.CustomerRepository;
 import io.github.mtaneja29.ecrp.dto.BandCount;
 import io.github.mtaneja29.ecrp.dto.BandFilter;
+import io.github.mtaneja29.ecrp.dto.ChartStep;
 import io.github.mtaneja29.ecrp.dto.CustomerReview;
 import io.github.mtaneja29.ecrp.dto.DashboardCounts;
 import io.github.mtaneja29.ecrp.dto.DashboardView;
@@ -27,6 +30,7 @@ import io.github.mtaneja29.ecrp.dto.HistoryEntry;
 import io.github.mtaneja29.ecrp.dto.RiskRow;
 import io.github.mtaneja29.ecrp.entity.ActionStatus;
 import io.github.mtaneja29.ecrp.entity.RiskBand;
+import io.github.mtaneja29.ecrp.service.CustomerNotFoundException;
 import io.github.mtaneja29.ecrp.service.DashboardService;
 
 @EnabledIfEnvironmentVariable(named = "ECRP_DB_TESTS", matches = "true")
@@ -47,7 +51,7 @@ class DashboardDatabaseTest extends DatabaseTest {
     void bandAndStatusAreReadFromTheWordsInTheDatabase() {
         addPrediction(addCustomer("ASHA"), 0.1, "UNFLAGGED"); // its band is LOW
 
-        DashboardView view = dashboardService.getDashboard(BandFilter.LOW, 0);
+        DashboardView view = dashboardService.getDashboard(BandFilter.LOW, "", 0);
 
         assertThat(view.counts().low()).isEqualTo(band(1, 0, "0.00"));
         assertThat(view.rows()).singleElement().satisfies(row -> {
@@ -63,11 +67,11 @@ class DashboardDatabaseTest extends DatabaseTest {
             addPrediction(addCustomer("C" + i), 0.1, "PENDING");
         }
 
-        DashboardView view = dashboardService.getDashboard(BandFilter.ALL, Integer.MAX_VALUE);
+        DashboardView view = dashboardService.getDashboard(BandFilter.ALL, "", Integer.MAX_VALUE);
 
         assertThat(view.page()).isEqualTo(1);
         assertThat(view.rows()).hasSize(1);
-        assertThat(dashboardService.getDashboard(BandFilter.ALL, -1).page()).isZero();
+        assertThat(dashboardService.getDashboard(BandFilter.ALL, "", -1).page()).isZero();
     }
 
     @Test
@@ -81,13 +85,63 @@ class DashboardDatabaseTest extends DatabaseTest {
         jdbc.update("UPDATE prediction_result SET risk_band = 'HIGH' WHERE churn_probability > 0.8");
         jdbc.update("UPDATE prediction_result SET risk_band = 'MEDIUM' WHERE churn_probability BETWEEN 0.4 AND 0.8");
 
-        DashboardView medium = dashboardService.getDashboard(BandFilter.MEDIUM, 0);
+        DashboardView medium = dashboardService.getDashboard(BandFilter.MEDIUM, "", 0);
 
         assertThat(medium.rows()).extracting(RiskRow::externalId).containsExactly("MEENA", "RAVI");
         assertThat(medium.counts()).isEqualTo(new DashboardCounts(5,
                 band(4, 3, "15.00"), band(1, 1, "9.00"), band(2, 1, "5.00"), band(1, 1, "1.00")));
-        assertThat(dashboardService.getDashboard(BandFilter.HIGH, 0).rows())
+        assertThat(dashboardService.getDashboard(BandFilter.HIGH, "", 0).rows())
                 .extracting(RiskRow::externalId).containsExactly("ASHA");
+    }
+
+    @Test
+    void searchFindsPartOfTheIdInTheChosenBand() {
+        addPrediction(addCustomer("7590-VHVEG"), 0.1, "PENDING");
+        addPrediction(addCustomer("5575-GNVDE"), 0.2, "PENDING");
+        addPrediction(addCustomer("1175-90VHX"), 0.9, "PENDING");
+        jdbc.update("UPDATE prediction_result SET risk_band = 'HIGH' WHERE churn_probability > 0.8");
+
+        assertThat(search(BandFilter.ALL, " vh ")).containsExactly("1175-90VHX", "7590-VHVEG");
+        assertThat(search(BandFilter.LOW, "vh")).containsExactly("7590-VHVEG");
+        assertThat(search(BandFilter.ALL, "%")).isEmpty(); // not a wildcard
+        assertThat(search(BandFilter.ALL, " ")).hasSize(3);
+
+        DashboardView view = dashboardService.getDashboard(BandFilter.ALL, "vh", 5);
+        assertThat(view.totalRows()).isEqualTo(2);
+        assertThat(view.page()).isZero(); // page 5 doesn't exist
+        assertThat(view.counts().totalCustomers()).isEqualTo(3); // the summary stays about everyone
+    }
+
+    private List<String> search(BandFilter band, String search) {
+        return dashboardService.getDashboard(band, search, 0).rows().stream().map(RiskRow::externalId).toList();
+    }
+
+    @Test
+    void customersWithTheSameRiskAreOnOnePageOnly() {
+        for (int i = 1; i <= 45; i++) {
+            addPrediction(addCustomer("C" + i), 0.1, "PENDING");
+        }
+
+        List<String> allPages = Stream.of(0, 1, 2)
+                .flatMap(page -> dashboardService.getDashboard(BandFilter.LOW, "", page).rows().stream())
+                .map(RiskRow::externalId).toList();
+
+        assertThat(allPages).hasSize(45).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void chartAddsUpPendingCustomersPerPercent() {
+        addPrediction(addCustomer("ASHA"), 0.5300, "PENDING");
+        addPrediction(addCustomer("RAVI"), 0.5399, "PENDING");
+        addPrediction(addCustomer("MEENA"), 0.5350, "UNFLAGGED");
+        addPrediction(addCustomer("OMAR"), 0.5299, "PENDING");
+        addPrediction(addCustomer("LENA"), 1, "PENDING");
+        jdbc.update("UPDATE customer SET monthly_charges = 100");
+
+        assertThat(dashboardService.getChart()).containsExactly(
+                new ChartStep(52, 1, new BigDecimal("52.99")),
+                new ChartStep(53, 2, new BigDecimal("106.99")),
+                new ChartStep(99, 1, new BigDecimal("100.00")));
     }
 
     @Test
@@ -114,7 +168,7 @@ class DashboardDatabaseTest extends DatabaseTest {
         addPrediction(addCustomer("MEENA"), 0.5, "UNFLAGGED");
         jdbc.update("UPDATE customer SET monthly_charges = 10.01");
 
-        DashboardCounts counts = dashboardService.getDashboard(BandFilter.LOW, 0).counts();
+        DashboardCounts counts = dashboardService.getDashboard(BandFilter.LOW, "", 0).counts();
 
         // 5.005 + 5.005; rounding each customer first would give 10.02
         assertThat(counts.low()).isEqualTo(band(3, 2, "10.01"));
@@ -136,6 +190,43 @@ class DashboardDatabaseTest extends DatabaseTest {
             assertThat(entry.username()).isEqualTo("agent");
             assertThat(entry.createdAt()).isCloseTo(Instant.now(), within(1, ChronoUnit.MINUTES));
         });
+    }
+
+    @Test
+    void undoMakesTheCustomerPendingAgainAndHasItsOwnHistoryLine() {
+        long asha = addCustomer("ASHA");
+        addPrediction(asha, 0.1, "PENDING");
+
+        dashboardService.undoUnflag(asha); // nothing to undo yet: fine, but changes nothing
+        dashboardService.unflag(asha);
+        dashboardService.undoUnflag(asha);
+        dashboardService.undoUnflag(asha);
+
+        CustomerReview review = dashboardService.getReview(asha);
+        assertThat(review.prediction().actionStatus()).isEqualTo(ActionStatus.PENDING);
+        assertThat(review.history()).extracting(HistoryEntry::action)
+                .containsExactly(ActionStatus.PENDING, ActionStatus.UNFLAGGED);
+    }
+
+    @Test
+    void undoChangesOnlyTheCustomerItWasAskedFor() {
+        long asha = addCustomer("ASHA");
+        long ravi = addCustomer("RAVI");
+        addPrediction(asha, 0.1, "UNFLAGGED");
+        addPrediction(ravi, 0.1, "UNFLAGGED");
+
+        dashboardService.undoUnflag(asha);
+
+        assertThat(dashboardService.getReview(ravi).prediction().actionStatus()).isEqualTo(ActionStatus.UNFLAGGED);
+        assertThat(dashboardService.getReview(ravi).history()).isEmpty();
+    }
+
+    @Test
+    void undoForACustomerWithoutAScoreIsRefused() {
+        long asha = addCustomer("ASHA"); // not scored yet
+
+        assertThatThrownBy(() -> dashboardService.undoUnflag(asha)).isInstanceOf(CustomerNotFoundException.class);
+        assertThatThrownBy(() -> dashboardService.undoUnflag(asha + 1)).isInstanceOf(CustomerNotFoundException.class);
     }
 
     @Test

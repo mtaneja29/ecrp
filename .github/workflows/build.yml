@@ -39,6 +39,26 @@ jobs:
       - name: Fail if any test was skipped
         run: if grep -l "<skipped" target/surefire-reports/*.xml; then exit 1; fi
 
+  frontend:
+    name: Website build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Run tests
+        run: npm test
+      - name: Build
+        run: npm run build
+
   ml-service:
     name: ML service tests
     runs-on: ubuntu-latest

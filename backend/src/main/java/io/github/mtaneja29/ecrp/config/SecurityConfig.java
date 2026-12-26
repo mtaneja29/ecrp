@@ -13,11 +13,12 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 
 /**
- * Who may do what. The API and the pages have the same rules but refuse in different ways: the API
- * answers with JSON, the pages with the login page or error.html. In each list the first match decides.
+ * Who may do what. The first list is for the API, which has all the data and refuses with JSON. The second
+ * is for everything else: the website's files and the Swagger UI. In each list the first match decides.
  */
 @Configuration
 public class SecurityConfig {
@@ -35,8 +36,9 @@ public class SecurityConfig {
         http.securityMatcher("/api/**");
         // /api/login and /api/logout are missing here: Spring Security answers them before it checks these rules
         http.authorizeHttpRequests(rules -> rules
+                .requestMatchers(HttpMethod.GET, "/api/demo").permitAll()
                 .requestMatchers(HttpMethod.GET).authenticated()
-                .requestMatchers("/api/customers/*/unflag").authenticated()
+                .requestMatchers("/api/customers/*/unflag", "/api/customers/*/undo-unflag").authenticated()
                 .requestMatchers("/api/scan").hasAnyRole(ADMIN.name(), AGENT.name())
                 // upload, clear, and any other change we forget to list here
                 .anyRequest().hasRole(ADMIN.name()));
@@ -52,8 +54,8 @@ public class SecurityConfig {
         http.exceptionHandling(errors -> errors
                 .authenticationEntryPoint(apiSecurityErrors)
                 .accessDeniedHandler(apiSecurityErrors));
-        // spa = the token is also put in a cookie that JavaScript can read, so Swagger and scripts can
-        // send it back in a header; our own forms send it in a hidden field
+        // spa = the token is also put in a cookie that JavaScript can read, so the website, Swagger and
+        // scripts can send it back in a header
         http.csrf(csrf -> csrf.spa());
         http.requestCache(cache -> cache.disable());
         return http.build();
@@ -62,17 +64,20 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain pageSecurity(HttpSecurity http) {
         http.authorizeHttpRequests(rules -> rules
-                .requestMatchers("/login", "/error").permitAll()
-                .requestMatchers("/upload").hasRole(ADMIN.name())
-                .requestMatchers(HttpMethod.GET).authenticated()
-                .requestMatchers("/dashboard/customer/*/unflag").authenticated()
-                .requestMatchers("/dashboard/scan").hasAnyRole(ADMIN.name(), AGENT.name())
-                // clear, and any other change we forget to list here
-                .anyRequest().hasRole(ADMIN.name()));
-        http.formLogin(login -> login.loginPage("/login"));
+                // Swagger UI and the API's description; /webjars has a second copy of Swagger's files
+                .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/**", "/webjars/**").authenticated()
+                // the website's files, the same for everyone and without any data, and Spring Boot's error answers
+                .requestMatchers(HttpMethod.GET).permitAll()
+                // the same without the content; uptime checks ask this way
+                .requestMatchers(HttpMethod.HEAD).permitAll()
+                .anyRequest().denyAll());
+        // a visitor without a login goes to the website's login page, which logs in through the API
+        http.exceptionHandling(errors -> errors
+                .authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint("/login")));
+        // otherwise Spring Security would also answer /logout; the website uses /api/logout
+        http.logout(logout -> logout.disable());
         http.csrf(csrf -> csrf.spa());
-        // don't remember the address a visitor was refused: it costs a session for every such visit.
-        // After the login everybody starts at the home page
+        // don't remember the address a visitor was refused: it costs a session for every such visit
         http.requestCache(cache -> cache.disable());
         return http.build();
     }

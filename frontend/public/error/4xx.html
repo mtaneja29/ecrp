@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- Spring Boot shows this for an address that isn't a page, such as /customers/5/x -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page not found | ECRP</title>
+  <style>
+    :root { color-scheme: dark; --ground: #121416; --text: #eceef0; --muted: #9299a1; }
+    :root[data-theme='light'] { color-scheme: light; --ground: #f3f4f6; --text: #17191c; --muted: #61686f; }
+    body { margin: 0; padding: 124px 24px; background: var(--ground); color: var(--muted); font: 14px/20px system-ui, sans-serif; text-align: center; }
+    h1 { margin: 0 0 8px; color: var(--text); font-size: 24px; line-height: 32px; font-weight: 500; }
+    a { color: var(--text); }
+  </style>
+  <script>
+    // the same as in index.html
+    var theme = null
+    try { theme = localStorage.getItem('theme') } catch (e) { /* storage is switched off */ }
+    if (theme !== 'light' && theme !== 'dark') {
+      theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+    }
+    document.documentElement.dataset.theme = theme
+  </script>
+</head>
+<body>
+  <h1>There is no page here</h1>
+  <p>The address may be mistyped. <a href="/">Go to Customers</a></p>
+</body>
+</html>
