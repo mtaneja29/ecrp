@@ -1,15 +1,14 @@
 # ECRP — REST API
 
-The Spring Boot application exposes a JSON REST API alongside its web UI. This is the
-machine-facing interface (external systems, scripts); the Thymeleaf pages are the
-human-facing equivalent.
+The Spring Boot application has one JSON REST API. The website uses it for everything it shows
+and does, and so can scripts and other systems.
 
 When the app is running, interactive documentation is available via Swagger UI at
 **http://localhost:8080/swagger-ui/index.html**, and the raw OpenAPI spec at
 `/v3/api-docs`. This document is the static reference.
 
 - **Base URL:** `http://localhost:8080/api`
-- **Login:** every endpoint except login and logout needs one, see [Logging in](#logging-in).
+- **Login:** every endpoint except login, logout and `/demo` needs one, see [Logging in](#logging-in).
 - **Format:** JSON. `churnProbability` is a number from 0 to 1, so `0.865` means 86.5%.
 - **Errors:** the endpoints below report problems in this shape; `detail` says what went wrong. A wrong
   path, method or content type gets Spring Boot's default error JSON instead:
@@ -25,8 +24,8 @@ When the app is running, interactive documentation is available via Swagger UI a
 
 ## Logging in
 
-The API uses the same accounts as the web pages. To use Swagger UI, log in at
-http://localhost:8080/login first; "Try it out" works from there.
+The accounts are the same as on the website. To use Swagger UI, log in at http://localhost:8080/login
+first (without a login it sends you there); "Try it out" works from then on.
 
 A login is kept in two cookies: `JSESSIONID` is the login itself, and `XSRF-TOKEN` holds a token that
 every `POST` and `DELETE`, the login too, must repeat in an `X-XSRF-TOKEN` header. The token proves that
@@ -78,12 +77,15 @@ the two it is:
 |---|---|---|---|
 | POST | `/api/login` | log in | no login needed |
 | POST | `/api/logout` | log out | no login needed |
+| GET | `/api/demo` | the login of the demo account | no login needed |
 | GET | `/api/me` | who is logged in, and with which role | all |
 | POST | `/api/upload` | upload a customer CSV and score it | admin |
 | GET | `/api/customers` | list scored customers by risk band, paginated | all |
+| GET | `/api/chart` | monthly revenue at risk for every percent of churn risk | all |
 | GET | `/api/customers/{id}` | get one customer with prediction, reasons and history | all |
 | POST | `/api/scan` | re-run predictions for all customers | admin, agent |
 | POST | `/api/customers/{id}/unflag` | mark a customer as handled | all |
+| POST | `/api/customers/{id}/undo-unflag` | undo an unflag | all |
 | DELETE | `/api/customers` | delete all customers, predictions and history | admin |
 
 "All" means admin, agent and demo. Every endpoint that needs a login can also answer `401` or `403`,
@@ -105,6 +107,21 @@ as described above.
 - **Request:** no body
 - **Response `204`:** logged out, no content; the same if nobody was logged in
 - **`403`** if the CSRF token is missing or old.
+
+---
+
+### GET /api/demo
+
+The username and password of the demo account, for the login page's "Try the demo" button. They are
+public on purpose; the button then logs in with `POST /api/login` like anybody else.
+
+- **Response `200`:**
+
+```json
+{ "username": "demo", "password": "THE_DEMO_PASSWORD" }
+```
+
+- **Response `204`:** there is no demo account (`ecrp.demo-password` is blank), no content
 
 ---
 
@@ -158,6 +175,8 @@ Returns the summary counts and one page of scored customers, highest churn risk 
 
 - **Query params:**
   - `band` — `HIGH` | `MEDIUM` | `LOW` | `ALL` (default `HIGH`)
+  - `search` — keeps the customers whose `externalId` contains this text (default: everyone); capital and
+    small letters count as the same
   - `page` — zero-based page number (default `0`, 20 per page); a page past the end returns the last one
 - **Response `200`:**
 
@@ -173,6 +192,7 @@ Returns the summary counts and one page of scored customers, highest churn risk 
   "band": "HIGH",
   "page": 0,
   "totalPages": 71,
+  "totalRows": 1409,
   "rows": [
     {
       "customerId": 23335,
@@ -188,11 +208,29 @@ Returns the summary counts and one page of scored customers, highest churn risk 
 }
 ```
 
-(`totalCustomers` counts every uploaded customer; `all` counts only the scored ones. `pending` is how
+(`totalRows` is how many customers are on all pages together. The `counts` are always about everyone,
+whatever `band` and `search` say. `totalCustomers` counts every uploaded customer; `all` counts only the scored ones. `pending` is how
 many of them no agent has handled yet. `revenueAtRisk` is how much of their monthly
 bills we can expect to lose: the sum of `monthlyCharges` x `churnProbability` over the pending customers.)
 
 - **`400`** if `band` is not one of the four values, or `page` is not a number.
+
+---
+
+### GET /api/chart
+
+The pending customers for every percent of churn risk, lowest first. A percent without any is left out.
+
+- **Response `200`:**
+
+```json
+[
+  { "percent": 52, "pending": 49, "revenueAtRisk": 1827.61 },
+  { "percent": 53, "pending": 49, "revenueAtRisk": 2079.18 }
+]
+```
+
+(`percent` is rounded down: 53 means 53% up to 54%. 99 includes 100%.)
 
 ---
 
@@ -227,7 +265,9 @@ Returns one customer's full profile, the prediction with its reasons, and what w
     "Month-to-month contract"
   ],
   "history": [
-    { "action": "UNFLAGGED", "username": "agent", "createdAt": "2026-08-07T04:45:12Z" }
+    { "action": "UNFLAGGED", "username": "agent", "createdAt": "2026-08-07T04:52:40Z" },
+    { "action": "PENDING", "username": "agent", "createdAt": "2026-08-07T04:45:31Z" },
+    { "action": "UNFLAGGED", "username": "demo", "createdAt": "2026-08-07T04:45:12Z" }
   ]
 }
 ```
@@ -237,8 +277,8 @@ Returns one customer's full profile, the prediction with its reasons, and what w
 - `reasons` come from the model: up to three things that push this customer's risk above the average,
   the strongest first. If nothing stands out, or the customer was scored before reasons were saved, there
   is one line that says so.
-- `history` lists who changed the `actionStatus` and when, the newest first. Changes
-  made before the history was added are not in it.
+- `history` lists who changed the `actionStatus` and when, the newest first. `action` is the new status:
+  `UNFLAGGED` for an unflag, `PENDING` for an undo. Changes made before the history was added are not in it.
 - Times are in UTC (the `Z` at the end).
 - **`404`** if the customer does not exist or has not been scored.
 
@@ -265,6 +305,19 @@ Re-runs churn predictions for all loaded customers. Agents' decisions (`actionSt
 
 Marks a customer as handled (sets `actionStatus` to `UNFLAGGED`) and adds a line to their history.
 Doing it twice is fine: the answer is the same, and the history gets only one line.
+
+- **Path param:** `id`
+- **Response `204`:** no content
+- **`404`** if the customer does not exist or has not been scored.
+- **`409`** if an upload is still replacing the data.
+
+---
+
+### POST /api/customers/{id}/undo-unflag
+
+Undoes an unflag (sets `actionStatus` back to `PENDING`) and adds a line to the customer's history; the
+line of the unflag stays. Doing it twice, or for a customer who is already `PENDING`, changes nothing
+and gives the same answer.
 
 - **Path param:** `id`
 - **Response `204`:** no content

@@ -4,15 +4,17 @@ import static io.github.mtaneja29.ecrp.TestCsv.HEADER;
 import static io.github.mtaneja29.ecrp.TestCsv.file;
 import static io.github.mtaneja29.ecrp.TestCsv.row;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +29,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.FormLoginRequestBuilder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -58,46 +61,51 @@ class LoginDatabaseTest extends DatabaseTest {
     @ParameterizedTest
     @CsvSource({"admin, admin-test, ADMIN", "agent, agent-test, AGENT", "demo, demo-test, DEMO"})
     void rightPasswordLogsInWithTheRoleOfTheAccount(String username, String password, String role) throws Exception {
-        mockMvc.perform(formLogin().user(username).password(password))
+        mockMvc.perform(apiLogin(username, password))
+                .andExpect(status().isNoContent())
                 .andExpect(authenticated().withUsername(username).withRoles(role));
     }
 
     @ParameterizedTest
     @CsvSource({"admin, demo-test", "nobody, admin-test"})
     void wrongPasswordAndUnknownUserGetTheSameAnswer(String username, String password) throws Exception {
-        mockMvc.perform(formLogin().user(username).password(password))
+        mockMvc.perform(apiLogin(username, password))
                 .andExpect(unauthenticated())
-                .andExpect(redirectedUrl("/login?error"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail").value("Wrong username or password."));
     }
 
     @Test
-    void apiLoginUsesTheSameAccounts() throws Exception {
-        MockHttpSession session = (MockHttpSession) mockMvc
-                .perform(formLogin("/api/login").user("agent").password("agent-test"))
-                .andExpect(status().isNoContent())
-                .andReturn().getRequest().getSession();
+    void demoLoginThatEveryoneCanReadIsTheDemoAccountOnly() throws Exception {
+        mockMvc.perform(get("/api/demo"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("{\"username\":\"demo\",\"password\":\"demo-test\"}"));
 
-        mockMvc.perform(get("/api/me").session(session))
-                .andExpect(jsonPath("$.username").value("agent"))
-                .andExpect(jsonPath("$.role").value("AGENT"));
+        mockMvc.perform(get("/api/me").session(login("demo", "demo-test")))
+                .andExpect(jsonPath("$.username").value("demo"))
+                .andExpect(jsonPath("$.role").value("DEMO"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"same, agent-test, same", "admin-test, same, same"})
+    void appRefusesToStartIfTheDemoPasswordIsAlsoASecretOne(String admin, String agent, String demo) {
+        assertThatThrownBy(() -> restartWithPasswords(admin, agent, demo))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
-    void loginAlwaysStartsAtTheHomePage() throws Exception {
-        MockHttpSession session = new MockHttpSession();
-        mockMvc.perform(get("/dashboard").session(session)).andExpect(redirectedUrl("/login"));
+    void blankPasswordsMayBeTheSame() {
+        restartWithPasswords("", "", "");
 
-        mockMvc.perform(post("/login").session(session).with(csrf())
-                .param("username", "demo").param("password", "demo-test"))
-                .andExpect(redirectedUrl("/"));
+        assertThat(count("users")).isZero();
     }
 
     @Test
     void logoutEndsTheSession() throws Exception {
         MockHttpSession session = login("agent", "agent-test");
-        mockMvc.perform(get("/dashboard").session(session)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/me").session(session)).andExpect(jsonPath("$.username").value("agent"));
 
-        mockMvc.perform(post("/logout").session(session).with(csrf())).andExpect(redirectedUrl("/login?logout"));
+        mockMvc.perform(post("/api/logout").session(session).with(csrf())).andExpect(status().isNoContent());
 
         assertThat(session.isInvalid()).isTrue();
     }
@@ -112,15 +120,15 @@ class LoginDatabaseTest extends DatabaseTest {
     void afterARestartOnlyTheNewPasswordWorks() throws Exception {
         restartWithPasswords("changed", "agent-test", "demo-test");
 
-        mockMvc.perform(formLogin().user("admin").password("admin-test")).andExpect(unauthenticated());
-        mockMvc.perform(formLogin().user("admin").password("changed")).andExpect(authenticated());
+        mockMvc.perform(apiLogin("admin", "admin-test")).andExpect(unauthenticated());
+        mockMvc.perform(apiLogin("admin", "changed")).andExpect(authenticated());
     }
 
     @Test
     void blankPasswordMeansNoAccountEvenIfThereWasOneBefore() throws Exception {
         restartWithPasswords("admin-test", "agent-test", "");
 
-        mockMvc.perform(formLogin().user("demo").password("demo-test")).andExpect(unauthenticated());
+        mockMvc.perform(apiLogin("demo", "demo-test")).andExpect(unauthenticated());
         assertThat(count("users")).isEqualTo(2);
     }
 
@@ -131,13 +139,15 @@ class LoginDatabaseTest extends DatabaseTest {
         long asha = addCustomer("ASHA");
         addPrediction(asha, 0.1, "PENDING");
 
-        mockMvc.perform(post("/dashboard/customer/{id}/unflag", asha).session(session).with(csrf()));
-        mockMvc.perform(post("/dashboard/clear").session(session).with(csrf()));
-        mockMvc.perform(post("/dashboard/scan").session(session).with(csrf())); // no customers, so no ML service needed
-        mockMvc.perform(multipart("/upload").file(file(HEADER + row("RAVI", "5", "149.25")))
+        mockMvc.perform(post("/api/customers/{id}/unflag", asha).session(session).with(csrf()));
+        mockMvc.perform(post("/api/customers/{id}/undo-unflag", asha).session(session).with(csrf()));
+        mockMvc.perform(delete("/api/customers").session(session).with(csrf()));
+        mockMvc.perform(post("/api/scan").session(session).with(csrf())); // no customers, so no ML service needed
+        mockMvc.perform(multipart("/api/upload").file(file(HEADER + row("RAVI", "5", "149.25")))
                 .session(session).with(csrf()));
 
-        assertThat(output).contains("Customer " + asha + " unflagged by admin", "predictions cleared by admin",
+        assertThat(output).contains("Customer " + asha + " set to UNFLAGGED by admin",
+                "Customer " + asha + " set to PENDING by admin", "predictions cleared by admin",
                 "Scan by admin finished", "Upload by admin finished");
     }
 
@@ -147,7 +157,11 @@ class LoginDatabaseTest extends DatabaseTest {
     }
 
     private MockHttpSession login(String username, String password) throws Exception {
-        return (MockHttpSession) mockMvc.perform(formLogin().user(username).password(password))
+        return (MockHttpSession) mockMvc.perform(apiLogin(username, password))
                 .andReturn().getRequest().getSession();
+    }
+
+    private FormLoginRequestBuilder apiLogin(String username, String password) {
+        return formLogin("/api/login").user(username).password(password);
     }
 }

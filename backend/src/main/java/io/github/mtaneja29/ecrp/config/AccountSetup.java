@@ -37,6 +37,12 @@ public class AccountSetup implements CommandLineRunner {
         adminPassword = theAdminPassword;
         agentPassword = theAgentPassword;
         demoPassword = theDemoPassword;
+
+        // GET /api/demo shows the demo password to everyone, so never start with a shared one
+        if (!demoPassword.isBlank() && (demoPassword.equals(adminPassword) || demoPassword.equals(agentPassword))) {
+            throw new IllegalStateException(
+                    "ecrp.demo-password is public, so it must differ from the admin and agent passwords");
+        }
     }
 
     @Override

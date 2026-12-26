@@ -1,10 +1,13 @@
 package io.github.mtaneja29.ecrp.controller;
 
 import java.util.Arrays;
+import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,8 +19,10 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import io.github.mtaneja29.ecrp.dto.BandFilter;
+import io.github.mtaneja29.ecrp.dto.ChartStep;
 import io.github.mtaneja29.ecrp.dto.CustomerReview;
 import io.github.mtaneja29.ecrp.dto.DashboardView;
+import io.github.mtaneja29.ecrp.dto.DemoLogin;
 import io.github.mtaneja29.ecrp.dto.LoggedInUser;
 import io.github.mtaneja29.ecrp.dto.ScanResult;
 import io.github.mtaneja29.ecrp.dto.UploadReceipt;
@@ -37,9 +42,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
- * JSON REST API mirroring the app's operations, for external consumers
- * and for the Swagger UI. The Thymeleaf pages are the human UI; this is
- * the machine-facing equivalent. ApiExceptionHandler turns errors into JSON.
+ * The JSON REST API. The website, the Swagger UI and scripts all use it.
+ * ApiExceptionHandler turns errors into JSON.
  */
 @RestController
 @RequestMapping("/api")
@@ -51,14 +55,29 @@ public class RestApiController {
     private final UploadService uploadService;
     private final ScanService scanService;
     private final DashboardService dashboardService;
+    private final String demoPassword;
 
     @Autowired
     public RestApiController(UploadService theUploadService,
                              ScanService theScanService,
-                             DashboardService theDashboardService) {
+                             DashboardService theDashboardService,
+                             @Value("${ecrp.demo-password:}") String theDemoPassword) {
         uploadService = theUploadService;
         scanService = theScanService;
         dashboardService = theDashboardService;
+        demoPassword = theDemoPassword;
+    }
+
+    // Public on purpose: anyone may try the demo, and its role can't upload, scan or clear.
+    // This class never reads the admin and agent passwords
+    @Operation(summary = "The login of the demo account",
+            description = "Needs no login. 204 if there is no demo account.")
+    @GetMapping("/demo")
+    public ResponseEntity<DemoLogin> demo() {
+        if (demoPassword.isBlank()) {
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.ok(new DemoLogin("demo", demoPassword));
     }
 
     @Operation(summary = "Who is logged in, and with which role",
@@ -104,12 +123,21 @@ public class RestApiController {
 
     @Operation(summary = "List scored customers by risk band, paginated",
             description = "20 per page, highest churn risk first. Also returns the summary counts. "
+                    + "search keeps the customers whose external ID contains that text. "
                     + "400 if the band is unknown or the page is not a number. "
                     + "A page past the end returns the last page.")
     @GetMapping("/customers")
     public DashboardView customers(@RequestParam(defaultValue = "HIGH") BandFilter band,
+                                   @RequestParam(defaultValue = "") String search,
                                    @RequestParam(defaultValue = "0") int page) {
-        return dashboardService.getDashboard(band, page);
+        return dashboardService.getDashboard(band, search, page);
+    }
+
+    @Operation(summary = "Monthly revenue at risk for every percent of churn risk",
+            description = "Pending customers only. A percent without any is left out.")
+    @GetMapping("/chart")
+    public List<ChartStep> chart() {
+        return dashboardService.getChart();
     }
 
     @Operation(summary = "Get one customer with the prediction, its reasons and the history",
@@ -134,6 +162,14 @@ public class RestApiController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void unflag(@PathVariable Long id) {
         dashboardService.unflag(id);
+    }
+
+    @Operation(summary = "Undo an unflag: the customer is pending again",
+            description = "404 if the customer does not exist or has not been scored, 409 if an upload is running.")
+    @PostMapping("/customers/{id}/undo-unflag")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void undoUnflag(@PathVariable Long id) {
+        dashboardService.undoUnflag(id);
     }
 
     @Operation(summary = "Delete all customer data, predictions and history",

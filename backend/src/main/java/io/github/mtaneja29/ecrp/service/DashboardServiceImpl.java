@@ -25,6 +25,7 @@ import io.github.mtaneja29.ecrp.dao.CustomerRepository;
 import io.github.mtaneja29.ecrp.dao.PredictionResultRepository;
 import io.github.mtaneja29.ecrp.dto.BandCount;
 import io.github.mtaneja29.ecrp.dto.BandFilter;
+import io.github.mtaneja29.ecrp.dto.ChartStep;
 import io.github.mtaneja29.ecrp.dto.CustomerDetails;
 import io.github.mtaneja29.ecrp.dto.CustomerReview;
 import io.github.mtaneja29.ecrp.dto.DashboardCounts;
@@ -69,11 +70,17 @@ public class DashboardServiceImpl implements DashboardService {
     // one read-only transaction, so an upload finishing half-way through can't mix old and new data
     @Override
     @Transactional(readOnly = true)
-    public DashboardView getDashboard(BandFilter band, int page) {
+    public DashboardView getDashboard(BandFilter band, String search, int page) {
         DashboardCounts counts = countCustomers();
-        Page<PredictionResult> resultPage = findNearestPage(band, page);
+        Page<PredictionResult> resultPage = findNearestPage(band, search.strip(), page);
         return new DashboardView(counts, band,
-                resultPage.getNumber(), resultPage.getTotalPages(), toRows(resultPage.getContent()));
+                resultPage.getNumber(), resultPage.getTotalPages(), resultPage.getTotalElements(),
+                toRows(resultPage.getContent()));
+    }
+
+    @Override
+    public List<ChartStep> getChart() {
+        return predictionResultRepository.addUpPercents();
     }
 
     @Override
@@ -97,13 +104,23 @@ public class DashboardServiceImpl implements DashboardService {
     @Override
     @Transactional(timeout = 5)
     public void unflag(Long customerId) {
+        changeStatus(customerId, ActionStatus.PENDING, ActionStatus.UNFLAGGED);
+    }
+
+    @Override
+    @Transactional(timeout = 5)
+    public void undoUnflag(Long customerId) {
+        changeStatus(customerId, ActionStatus.UNFLAGGED, ActionStatus.PENDING);
+    }
+
+    private void changeStatus(Long customerId, ActionStatus oldStatus, ActionStatus newStatus) {
         try {
-            if (predictionResultRepository.markUnflagged(customerId) == 1) {
+            if (predictionResultRepository.changeStatus(customerId, oldStatus, newStatus) == 1) {
                 actionHistoryRepository.save(new ActionHistory(
-                        customerId, ActionStatus.UNFLAGGED, CurrentUser.name(), Instant.now()));
-                log.info("Customer {} unflagged by {}", customerId, CurrentUser.name());
+                        customerId, newStatus, CurrentUser.name(), Instant.now()));
+                log.info("Customer {} set to {} by {}", customerId, newStatus, CurrentUser.name());
             }
-            // nothing changed: fine if already unflagged, but the customer may also be gone,
+            // nothing changed: fine if the customer already has the new status, but they may also be gone,
             // e.g. the page was opened before a new upload replaced the customers
             else if (!predictionResultRepository.existsByCustomerId(customerId)) {
                 throw new CustomerNotFoundException(
@@ -124,7 +141,7 @@ public class DashboardServiceImpl implements DashboardService {
             customerRepository.deleteAllInBatch();
             log.info("All customers and predictions cleared by {}", CurrentUser.name());
         }
-        // an unflag at the very same moment can make MySQL cancel this one, see unflag()
+        // an unflag or its undo at the very same moment can make MySQL cancel this one, see changeStatus()
         catch (PessimisticLockingFailureException exc) {
             throw new DataBusyException();
         }
@@ -153,17 +170,24 @@ public class DashboardServiceImpl implements DashboardService {
                 .orElse(EMPTY_BAND);
     }
 
-    private Page<PredictionResult> findNearestPage(BandFilter band, int page) {
-        Page<PredictionResult> resultPage = findPage(band, Math.clamp(page, 0, MAX_PAGE));
+    private Page<PredictionResult> findNearestPage(BandFilter band, String search, int page) {
+        Page<PredictionResult> resultPage = findPage(band, search, Math.clamp(page, 0, MAX_PAGE));
         // past-the-end page (e.g. after data shrank): fall back to the last real page
         if (resultPage.isEmpty() && resultPage.getTotalPages() > 0) {
-            return findPage(band, resultPage.getTotalPages() - 1);
+            return findPage(band, search, resultPage.getTotalPages() - 1);
         }
         return resultPage;
     }
 
-    private Page<PredictionResult> findPage(BandFilter band, int page) {
-        Pageable pageable = PageRequest.of(page, PAGE_SIZE, Sort.by("churnProbability").descending());
+    private Page<PredictionResult> findPage(BandFilter band, String search, int page) {
+        // the id decides between equal risks; without it a customer could show up on two pages
+        Pageable pageable = PageRequest.of(page, PAGE_SIZE, Sort.by("churnProbability", "id").descending());
+        if (!search.isEmpty()) {
+            List<RiskBand> bands = band == BandFilter.ALL
+                    ? List.of(RiskBand.values())
+                    : List.of(RiskBand.valueOf(band.name()));
+            return predictionResultRepository.search(bands, search, pageable);
+        }
         return switch (band) {
             case HIGH -> predictionResultRepository.findByRiskBand(RiskBand.HIGH, pageable);
             case MEDIUM -> predictionResultRepository.findByRiskBand(RiskBand.MEDIUM, pageable);

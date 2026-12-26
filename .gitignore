@@ -1,5 +1,8 @@
 # Build output
 backend/target/
+# the website, built from frontend/
+backend/src/main/resources/static/
+node_modules/
 __pycache__/
 .pytest_cache/
 

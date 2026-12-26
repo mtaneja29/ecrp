@@ -88,7 +88,8 @@ public class UploadServiceImpl implements UploadService {
                     CurrentUser.name(), receipt.rowsReceived(), receipt.rowsLoaded(), receipt.rowsSkipped());
             return receipt;
         }
-        // an unflag at the very same moment can make MySQL cancel the upload; the old data is still there
+        // an unflag or its undo at the very same moment can make MySQL cancel the upload; the old data
+        // is still there
         catch (PessimisticLockingFailureException exc) {
             throw new DataBusyException();
         }

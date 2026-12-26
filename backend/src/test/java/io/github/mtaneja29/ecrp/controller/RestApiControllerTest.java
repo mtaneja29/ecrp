@@ -14,6 +14,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -95,6 +97,15 @@ class RestApiControllerTest {
     }
 
     @Test
+    void unflagAndItsUndoDuringAnUploadAre409() throws Exception {
+        doThrow(new DataBusyException()).when(dashboardService).unflag(7L);
+        doThrow(new DataBusyException()).when(dashboardService).undoUnflag(7L);
+
+        mockMvc.perform(post("/api/customers/7/unflag")).andExpect(status().isConflict());
+        mockMvc.perform(post("/api/customers/7/undo-unflag")).andExpect(status().isConflict());
+    }
+
+    @Test
     void scanWithMlServiceDownIs503() throws Exception {
         when(scanService.scanAll()).thenThrow(new MlServiceUnreachableException(null));
 
@@ -114,11 +125,13 @@ class RestApiControllerTest {
     void unknownCustomerIs404WithTheReason() throws Exception {
         when(dashboardService.getReview(7L)).thenThrow(new CustomerNotFoundException("No customer with id 7"));
         doThrow(new CustomerNotFoundException("Customer 7 no longer exists")).when(dashboardService).unflag(7L);
+        doThrow(new CustomerNotFoundException("Customer 7 no longer exists")).when(dashboardService).undoUnflag(7L);
 
         mockMvc.perform(get("/api/customers/7"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("No customer with id 7"));
         mockMvc.perform(post("/api/customers/7/unflag")).andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/customers/7/undo-unflag")).andExpect(status().isNotFound());
     }
 
     @Test
@@ -127,6 +140,14 @@ class RestApiControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value(
                         "Invalid value for band (allowed: [HIGH, MEDIUM, LOW, ALL])"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/api/customers?page=abc, page", "/api/customers/abc, id"})
+    void textInsteadOfANumberIs400(String url, String name) throws Exception {
+        mockMvc.perform(get(url))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Invalid value for " + name));
     }
 
     @Test
