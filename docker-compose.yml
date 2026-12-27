@@ -1,0 +1,56 @@
+# Runs everything. First copy .env.example to .env and fill it in; Compose puts those values where it says ${...}
+# (:? means stop if the value is missing, :- means use what comes after it instead).
+#
+# On your laptop:  docker compose up -d --build
+# On a server:     build on the laptop and only run it there. Set DOCKER_HUB_USER in .env, then
+#   laptop:  docker login, docker compose build, docker compose push
+#   server:  copy docker-compose.yml and .env there, docker compose pull, docker compose up -d
+#
+# Site doesn't open? Look at docker compose ps and docker compose logs.
+# The containers reach each other by service name (db, ml). Only the app is open to the outside.
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: churnpredictor
+      MYSQL_USER: churnpredictor
+      MYSQL_PASSWORD: ${DB_PASSWORD:?set it in the .env file}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db-data:/var/lib/mysql
+    # the app waits until MySQL answers this (see depends_on below)
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      retries: 20
+      # failed checks don't count in the first minute, because the first start sets up the database
+      start_period: 60s
+
+  ml:
+    build: ml-service
+    image: ${DOCKER_HUB_USER:-localhost}/ecrp-ml
+    restart: unless-stopped
+
+  app:
+    build: .
+    image: ${DOCKER_HUB_USER:-localhost}/ecrp-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      ml:
+        condition: service_started
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/churnpredictor
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      CHURN_API_BASE_URL: http://ml:8000
+      ECRP_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set it in the .env file}
+      ECRP_AGENT_PASSWORD: ${AGENT_PASSWORD:-}
+      ECRP_DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+
+# keeps the database when the containers are rebuilt
+volumes:
+  db-data:

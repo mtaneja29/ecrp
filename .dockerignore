@@ -1,0 +1,12 @@
+# Ignore everything, then allow the two folders the Dockerfile needs
+*
+!backend
+!frontend
+
+# built again inside Docker
+backend/target
+backend/src/main/resources/static
+frontend/node_modules
+
+# private passwords, must never end up in an image
+backend/src/main/resources/application.properties
