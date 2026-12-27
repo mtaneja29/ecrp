@@ -14,6 +14,10 @@ __pycache__/
 # Contains the local DB password; application.properties.example is the template
 backend/src/main/resources/application.properties
 
+# Passwords for Docker; .env.example is the template
+.env*
+!.env.example
+
 # Local tooling & personal notes
 .claude/
 MENTOR_PRESENTATION.md
