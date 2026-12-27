@@ -9,6 +9,8 @@ action.
 
 Built during an internship. Currently runs locally; a hosted demo is in progress.
 
+![The Customers page: a chart of the monthly revenue at risk, and the list of customers most likely to leave](docs/customers-page.png)
+
 ## Architecture
 
 Two services around one database:
@@ -44,21 +46,50 @@ The parts talk over HTTP/JSON, so each can be developed, retrained, or replaced 
 │   └── *.csv                training data + demo upload file
 ├── backend/             Spring Boot application (Java 21, Maven wrapper)
 ├── frontend/            website (React, TypeScript, Vite)
-├── database/            MySQL user + database setup script
+├── database/            MySQL user + database setup script (not needed with Docker)
 ├── docs/
 │   ├── API.md           REST API reference
-│   └── MODEL.md         detailed model documentation
+│   ├── MODEL.md         detailed model documentation
+│   └── ROADMAP.md       what is planned next
+├── Dockerfile           image of the website and backend (the ML service has its own)
+├── docker-compose.yml   runs everything together with MySQL
+├── .env.example         template for the passwords Docker needs
 └── README.md
 ```
 
 ## Tech stack
 
 Java 21 · Spring Boot 4 · Spring Security · Spring Data JPA · MySQL · Flyway ·
-springdoc-openapi (Swagger) · React · TypeScript · Vite · Python 3.12 · FastAPI · scikit-learn · pandas.
+springdoc-openapi (Swagger) · React · TypeScript · Vite · Python 3.12 · FastAPI · scikit-learn · pandas · Docker.
 
 ## Getting started
 
-Run the commands of each step from the main folder of the repo, in a new terminal.
+### Run it with Docker
+
+The quickest way: it needs only [Docker](https://docs.docker.com/get-started/get-docker/), and brings its own MySQL.
+
+1. Copy `.env.example` to `.env`, in the main folder of the repo:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Open `.env` and choose the passwords. The file explains each one, and it is gitignored.
+3. Build and start everything. The first time takes a few minutes:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+Wait about half a minute for it to start, then open http://localhost:8080/ and [try it](#6-try-it).
+`docker compose down` stops it and keeps the data.
+If the site doesn't open, look at `docker compose ps` and `docker compose logs`.
+
+The comment at the top of `docker-compose.yml` explains how to run it on a server.
+
+### Run it without Docker
+
+For working on the code. Run the commands of each step from the main folder of the repo, in a new terminal.
 
 ### Prerequisites
 

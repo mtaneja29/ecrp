@@ -1,12 +1,11 @@
 # ECRP — Roadmap
 
-Planned integrations and improvements, beyond the current working proof of concept. Unless a
-point says otherwise, it is not built yet; this is the intended direction of the project.
+What is planned next. Nothing in the numbered sections is built yet, unless a point says otherwise.
 
 **Current state:** a company can upload customer data, the model scores every customer's
-churn risk, and an agent works the at-risk list from a dashboard (review, unflag). Pages and
-API need a login, with three roles (admin, agent, demo). Two services (Spring Boot +
-FastAPI/scikit-learn) over MySQL, with a documented REST API and Swagger.
+churn risk and gives the reasons for it, and an agent works the at-risk list on the website
+(review, unflag, undo). The website and the API need a login, with three roles (admin, agent, demo).
+Everything runs with one Docker command, and automatic tests check every pull request.
 
 ---
 
@@ -49,23 +48,13 @@ The core missing half of the product: acting on the predictions, not just surfac
 
 - **Safer public login** — HTTPS with secure cookies, and a limit on failed logins, before the
   hosted demo opens. The login itself is built.
-- **Network isolation** — restrict the ML service to internal access only; it should never be
-  publicly reachable.
 - **Environment configuration** — separate dev/prod configuration and secrets management.
-- **More automated tests** — uploads, scans, migrations and the main dashboard and customer page
-  cases are covered; extend this as features are added.
 
 ## 5. Cloud deployment
 
-The target: a full, cloud-deployed application rather than a local proof of concept. The
-specific cloud provider (AWS, Azure, GCP, or similar) is not yet decided; the plan is
-provider-agnostic and containerized so it can run on any of them.
+The Docker images are ready; where they will run is not decided yet.
 
-- **Containerization** — Docker images for both the Spring app and the ML service, so the
-  deployment target stays portable across providers.
-- **Cloud hosting** — deploy the services to a container platform (e.g. AWS ECS, Azure
-  Container Apps, or equivalent), with the database on a managed MySQL service (e.g. Amazon
-  RDS or Azure Database for MySQL).
-- **CI/CD** — automated build, test, and deploy pipeline.
-- **Managed retraining** — a repeatable pipeline for retraining and promoting new model
-  versions.
+- **Cloud hosting** — run the images on a cloud server, with HTTPS and a domain name. A managed
+  MySQL service (e.g. Amazon RDS) could later replace the database container.
+- **Automatic deployment** — put a new version online once its tests have passed.
+- **Managed retraining** — a repeatable way to retrain the model and put the new version online.
